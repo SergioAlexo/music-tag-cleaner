@@ -211,7 +211,13 @@ function stemOf(filename: string): string {
 /** Splits `value` into segments, wrapping every case-insensitive match of `query`. */
 function highlightSearch(value: string, query: string) {
   if (!query) return value;
-  const lower = value.toLowerCase();
+  // Lowercased one character at a time, keeping any character whose lowercase
+  // is a different length ("İ" -> "i̇") as it is: offsets found in `lower`
+  // index `value`, and one longer character shifted every highlight after it.
+  const lower = Array.from(value, (ch) => {
+    const l = ch.toLowerCase();
+    return l.length === ch.length ? l : ch;
+  }).join("");
   const q = query.toLowerCase();
   if (!lower.includes(q)) return value;
   const segs: React.ReactNode[] = [];
@@ -226,10 +232,10 @@ function highlightSearch(value: string, query: string) {
     if (found > i) segs.push(<span key={key++}>{value.slice(i, found)}</span>);
     segs.push(
       <mark key={key++} className="rounded-sm bg-yellow-400/70 text-black">
-        {value.slice(found, found + query.length)}
+        {value.slice(found, found + q.length)}
       </mark>,
     );
-    i = found + query.length;
+    i = found + q.length;
   }
   return segs;
 }
