@@ -28,6 +28,50 @@ export interface HistorySnapshot {
 
 export const EMPTY_HISTORY: HistorySnapshot = { history: [], redoStack: [] };
 
+/**
+ * Replays `timeline` from position `from` to `to` one entry at a time
+ * (undoing when going back, redoing when going forward) and reports how far
+ * it really got: a failure stops the replay, and `reached` is the position
+ * of the last entry that landed, so the caller's stacks can match the disk.
+ */
+export async function replayTimeline(
+  timeline: HistoryEntry[],
+  from: number,
+  to: number,
+  apply: (changes: HistoryChange[], useAfter: boolean) => Promise<void>,
+): Promise<{ reached: number; error: unknown }> {
+  let reached = from;
+  try {
+    if (to < from) {
+      for (let i = from; i > to; i--) {
+        await apply(timeline[i].changes, false);
+        reached = i - 1;
+      }
+    } else {
+      for (let i = from + 1; i <= to; i++) {
+        await apply(timeline[i].changes, true);
+        reached = i;
+      }
+    }
+  } catch (e) {
+    return { reached, error: e };
+  }
+  return { reached, error: null };
+}
+
+/**
+ * The undo/redo stacks for standing at `at` on `timeline` (history first,
+ * redo stack newest-undone last, as `useHistory` keeps them). `at` = -1 is
+ * the session start.
+ */
+export function splitTimeline(timeline: HistoryEntry[], at: number): HistorySnapshot {
+  return {
+    history: timeline.slice(0, at + 1),
+    redoStack: [...timeline.slice(at + 1)].reverse(),
+  };
+}
+
+
 /** Synthetic `field` prefixes used for changes that aren't plain tag fields. */
 const COVER_ART_FIELD = "__coverArt";
 const RAW_FIELD_PREFIX = "__raw:";
@@ -182,27 +226,33 @@ export function useHistory({
   const jumpTo = async (targetIndex: number) => {
     if (busy || targetIndex === index) return;
     setBusy(true);
+    // How far the replay actually got. Entries are applied one at a time, so a
+    // failure part-way (a file locked by a DJ app) used to leave the earlier
+    // entries written to disk while both stacks still described the old
+    // position and the table showed the old values: a later undo/redo then
+    // replayed the wrong entries. Whatever happens, the stacks and the table
+    // end up matching the last entry that really landed.
+    const { reached, error: failure } = await replayTimeline(timeline, index, targetIndex, applyChanges);
     try {
-      if (targetIndex < index) {
-        const toUndo = timeline.slice(targetIndex + 1, index + 1).reverse();
-        for (const entry of toUndo) await applyChanges(entry.changes, false);
-      } else {
-        const toRedo = timeline.slice(index + 1, targetIndex + 1);
-        for (const entry of toRedo) await applyChanges(entry.changes, true);
+      if (reached !== index) {
+        const at = splitTimeline(timeline, reached);
+        setHistory(at.history);
+        setRedoStack(at.redoStack);
+        const lo = Math.min(reached, index);
+        const hi = Math.max(reached, index);
+        const replayed = timeline.slice(lo + 1, hi + 1);
+        void reindexLibraryPaths([...new Set(replayed.flatMap((e) => e.changes.map((c) => c.path)))]);
       }
-      setHistory(timeline.slice(0, targetIndex + 1));
-      setRedoStack([...timeline.slice(targetIndex + 1)].reverse());
+      // Refresh even after a failure: the entry that failed may have written
+      // some of its files before the one that didn't.
       resetLibraryTags();
       await refreshAll();
-      const replayed =
-        targetIndex < index
-          ? timeline.slice(targetIndex + 1, index + 1)
-          : timeline.slice(index + 1, targetIndex + 1);
-      void reindexLibraryPaths([...new Set(replayed.flatMap((e) => e.changes.map((c) => c.path)))]);
-      notify(
-        targetIndex < 0 ? "Jumped to session start" : `Jumped to: ${timeline[targetIndex].label}`,
-        "success",
-      );
+      if (failure) notify(String(failure), "error");
+      else
+        notify(
+          targetIndex < 0 ? "Jumped to session start" : `Jumped to: ${timeline[targetIndex].label}`,
+          "success",
+        );
     } catch (e) {
       notify(String(e), "error");
     } finally {
@@ -210,7 +260,6 @@ export function useHistory({
     }
   };
 
-  /** Read-only diff of every change applied so far this session, shaped for the preview table. */
   const compareRows = (): PendingChange[] =>
     history.flatMap((entry, i) =>
       entry.changes.map((c, j) => ({
