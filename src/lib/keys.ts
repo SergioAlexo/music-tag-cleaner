@@ -63,7 +63,9 @@ export function parseKey(raw: string | undefined | null): ParsedKey | null {
     return { num: ((n + 6) % 12) + 1, mode: open[2].toLowerCase() === "m" ? "A" : "B" };
   }
 
-  const musical = /^([A-Ga-g])([#b]?)\s*(m|min|minor|maj|major|M)?$/.exec(s);
+  // The spelled-out suffixes in any case ("A Minor", "F# MAJOR", as Beatport
+  // and some taggers write them); a lone "m" / "M" stays case-sensitive.
+  const musical = /^([A-Ga-g])([#b]?)\s*(m|M|[Mm][Ii][Nn](?:[Oo][Rr])?|[Mm][Aa][Jj](?:[Oo][Rr])?)?$/.exec(s);
   if (!musical) return null;
   const tonic = musical[1].toUpperCase() + musical[2];
   const pitch = PITCH[tonic];
@@ -71,7 +73,7 @@ export function parseKey(raw: string | undefined | null): ParsedKey | null {
   const suffix = musical[3] ?? "";
   // A bare "m"/"min"/"minor" is minor; a capital "M", "maj", "major" or no
   // suffix is major. Case matters for the single letter ("Am" vs "AM").
-  const minor = suffix === "m" || suffix === "min" || suffix === "minor";
+  const minor = suffix === "m" || /^min/i.test(suffix);
   if (!minor) return { num: MAJOR_CAMELOT[pitch], mode: "B" };
   // A minor shares its Camelot number with its relative major (3 semitones up).
   return { num: MAJOR_CAMELOT[(pitch + 3) % 12], mode: "A" };

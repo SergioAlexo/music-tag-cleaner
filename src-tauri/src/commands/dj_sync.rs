@@ -115,6 +115,11 @@ pub fn parse_musical_key(raw: &str) -> Option<(usize, bool)> {
         Some('b') => (-1, &rest[1..]),
         _ => (0, rest.as_str()),
     };
+    // A lone capital "M" is major ("CM"), as `parseKey` on the TS side reads
+    // it; lowercasing first turned it into C minor in Mixxx.
+    if tail == "M" {
+        return Some((((base + acc).rem_euclid(12)) as usize, false));
+    }
     let tail = tail.to_ascii_lowercase();
     let minor = match tail.as_str() {
         "" | "maj" | "major" => false,
@@ -486,6 +491,8 @@ mod tests {
         assert_eq!(mixxx_key("Bb"), Some((11, "Bb")));
         assert_eq!(mixxx_key("B"), Some((12, "B")));
         assert_eq!(mixxx_key("Bm"), Some((24, "Bm")));
+        assert_eq!(mixxx_key("CM"), Some((1, "C")));
+        assert_eq!(mixxx_key("A Minor"), Some((22, "Am")));
         assert_eq!(mixxx_key("8A"), None);
         assert_eq!(mixxx_key(""), None);
         // Byte-for-byte the blob Mixxx wrote for a Dbm track in the real library.
