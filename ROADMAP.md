@@ -3120,6 +3120,96 @@ CLI on a deliberately messy list; link search run through real yt-dlp. Page
 driven in a browser with Tauri mocked (swap / leave the page during a fetch,
 rename, drafts, copy). Not yet tried in the installed app.
 
+### 82. Bug-fix pass: Restore with URL frames, locked-file moves, history jumps, search speed — unreleased
+
+**On the `bugfix-pass` branch, not released.** A sweep of the tag layer,
+file moves, history, search, the YouTube fetch, AI parsing, exports and
+smart rules. One commit per fix, each with a regression test except where
+noted.
+
+**What/why — data and file safety.**
+- **Restore Backup failed on every file with a URL frame.** The snapshot kept
+  ID3v2 URL frames (WOAR/WOAF/WCOM, common on store downloads) as plain
+  values and Restore wrote them back as text, which lofty refuses ("Attempted
+  to write an invalid frame"), so the restore failed outright. The raw "All
+  Tags" editor had the same flaw: editing, clearing then undoing, or
+  recreating a URL column always failed. Snapshots now record URL items (an
+  old snapshot falls back to the W*** frame id) and raw edits keep the
+  field's value kind (`backup.rs` `is_url_item`, `write_raw_field_into`).
+- **A move of a track open in Rekordbox left two copies.** `move_file_safely`
+  fell back to copy, verify, delete on *any* rename error. A sharing
+  violation failed the rename, the copy worked, deleting the original
+  failed: two files and an error. Only a cross-device failure copies now, and
+  `copy_verify_delete` takes its copy back when the original won't go. The
+  Windows test holds the file open without delete sharing, as players do.
+- **Convert's "delete originals"** dropped every converted source from the
+  table even when its Recycle Bin move failed, and binned originals whose tag
+  copy to the new file had failed, though that original was the only file
+  still holding every tag. Those originals are kept now, with a note (no unit
+  test: the logic is inline in `App.tsx`).
+- **History jumps** replayed entries one at a time. A failure part-way (a
+  locked file) left the earlier entries written while both stacks kept the
+  old position and the table wasn't refreshed. `replayTimeline` reports how
+  far it really got, and the stacks and table follow that.
+- **yt-dlp argument injection.** `fetch_ytmusic_playlist` passed its URL
+  straight to yt-dlp, and plugins and the AI bridge can call it, so a "URL"
+  such as `--exec calc` would have been read as an option. Only http(s) links
+  are accepted now, and the URL goes after `--` (checked against the real
+  yt-dlp).
+
+**Other bugs.**
+- Lyrics search terms (`clean_title`/`first_artist`) found the feat./&/-
+  cut in `to_lowercase()` of the text and sliced the original with that
+  offset. Lowercasing changes byte lengths (Turkish "İ", the Kelvin sign), so
+  Turkish names were cut in the wrong place and some panicked. The table's
+  search highlight drifted the same way in UTF-16.
+- Smart-rule Year conditions and the AI playlist year range used
+  `Number(year)`, which is NaN for the full dates TDRC/Vorbis DATE hold
+  ("2019-05-12"). Those tracks failed every Year rule (`yearNumber`).
+- `parseKey` rejected spelled-out suffixes in other cases ("A Minor",
+  "F# MAJOR"). The Mixxx sync parser lowercased the suffix, so "CM" (C major
+  to `parseKey`) went to Mixxx as C minor.
+- AI playlists: repeated `trackIds` put a track in a set twice, and
+  `as u32` could wrap an out-of-range id onto a real pool track.
+- M3U8 exports, both the TS one and the Rekordbox → Mixxx one: a line break in
+  a title split the `#EXTINF` line, and the rest was read as a path.
+- Duplicate-version reasons could read "3:60".
+
+**Performance.** The track table's search rebuilt every row's search text on
+each keystroke, and since the transliteration fold that cost ~155 ms per
+keystroke on 5,000 rows. `matchesTerms` now uses the identity-keyed cache
+that `searchTracks` already had: ~3 ms (measured with a throwaway bench).
+
+**Checked and found sound.** A script compared every `invoke("cmd", {…})`
+key in `src/` with the Rust command's parameters (a mismatched optional key
+quietly becomes `None`). All matched, and every invoked command is
+registered. Also reviewed: `safe_save`, `vorbis_save`, settings migrations,
+library index, convert, USB formatter guards, plugin-store zip handling, AI
+bridge auth, Mixxx DB backup and transactions, AI Clean parsing.
+
+**Found but left alone.**
+- `rename_file` doesn't take `safe_save`'s per-file edit lock. A rename
+  during an in-flight write of the same file could bring the old name back.
+  Needs a tag write and a rename of one file at the same moment, which the UI
+  doesn't start.
+- `write_comment` replaces *every* plain (no-description) comment, in any
+  language, with the one edited. Rare, and changing it risks the comment DJ
+  apps read.
+- `stars_from_text_rating` reads a 0–100 rating of 1–5 as a star count. It's
+  ambiguous by nature; real taggers write 20/40/….
+- The Mixxx DB backup name has one-second resolution, so two syncs in the
+  same second replace that second's backup.
+- `useVirtualRows` keeps a stale first row for a frame when the list
+  shrinks under a deep scroll. The browser's scroll clamp corrects it.
+- The Mixxx key parser rejects Camelot/Open Key text. It's counted as
+  `key_unparsed` in the report, not dropped silently.
+
+**Verification.** `npm run build`, `npx vitest run` (485 passed),
+`cargo test` (297 passed) all green. The Restore/raw-field bug was
+reproduced by a failing test before the fix, as was the yt-dlp `--`
+behaviour (`yt-dlp -- --version` → "not a valid URL"). Not click-tested in
+`npm run tauri dev` or the installed app.
+
 ## Roadmap — v1.0
 
 v0.6 through v0.9 are complete (items 1–37). Everything below is v1.0 —
