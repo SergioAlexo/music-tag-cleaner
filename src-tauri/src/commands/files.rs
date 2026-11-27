@@ -1416,11 +1416,15 @@ fn write_raw_field_into(work: &mut WorkingCopy, path: &str, field_key: &str, val
     let tag = tagged
         .tag_mut(tag_type)
         .ok_or_else(|| "Could not access the file's tag".to_string())?;
-    let existing_key = tag
+    let existing = tag
         .items()
         .find(|item| key_name(item.key()) == field_key)
-        .map(|item| item.key().clone());
-    let existing_key = match existing_key {
+        .map(|item| (item.key().clone(), matches!(item.value(), ItemValue::Locator(_))));
+    // A URL field (ID3v2 W*** frames) has to stay a URL: written back as
+    // text, lofty refused the whole save ("Attempted to write an invalid
+    // frame"), so editing or undoing one of those raw columns always failed.
+    let is_url = existing.as_ref().map_or(field_key.ends_with("Url"), |(_, url)| *url);
+    let existing_key = match existing.map(|(key, _)| key) {
         Some(key) => key,
         None if value.is_empty() => return Ok(()), // Already gone.
         // Not on the file any more — typically undoing a Clear Fields of this
@@ -1435,7 +1439,8 @@ fn write_raw_field_into(work: &mut WorkingCopy, path: &str, field_key: &str, val
         // `existing_key` is very often ItemKey::Unknown for a raw/"All Tags"
         // field — same silent-drop issue as set_text above, so this must go
         // through insert_unchecked too.
-        tag.insert_unchecked(TagItem::new(existing_key, ItemValue::Text(value.to_string())));
+        let value = if is_url { ItemValue::Locator(value.to_string()) } else { ItemValue::Text(value.to_string()) };
+        tag.insert_unchecked(TagItem::new(existing_key, value));
     }
     save_tagged(&tagged, work)
 }
@@ -3200,6 +3205,46 @@ mod tests {
         let id3 = id3_of(&p);
         assert_eq!(frames_with_id(&id3, "GEOB").len(), 1, "restore took the Serato data");
         assert_eq!(back.rating, Some(4), "restore took the rating");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn restore_keeps_url_frames() {
+        let dir = scratch("restore-url");
+        let path = dir.join("u.mp3");
+        std::fs::write(&path, minimal_mp3_bytes()).unwrap();
+        let p = path.to_str().unwrap().to_string();
+        let mut t = Id3v2Tag::new();
+        t.set_title("Kerala".into());
+        t.insert(Frame::Url(lofty::id3::v2::UrlLinkFrame::new(
+            FrameId::Valid(Cow::Borrowed("WOAR")),
+            "https://bonobomusic.com".into(),
+        )));
+        t.save_to_path(&p, WriteOptions::default()).unwrap();
+
+        let mut tags = read_tags_impl(&p).unwrap();
+        tags.title = Some("Kerala (Edit)".into());
+        write_tags_blocking(&p, tags.clone(), true, ui_keep_extra(&tags), true, None).unwrap();
+        assert_eq!(frames_with_id(&id3_of(&p), "WOAR").len(), 1, "an edit took the URL frame");
+
+        crate::commands::backup::restore_from_backup_blocking(&p).unwrap();
+        assert_eq!(read_tags_impl(&p).unwrap().title.as_deref(), Some("Kerala"));
+        assert_eq!(frames_with_id(&id3_of(&p), "WOAR").len(), 1, "restore took the URL frame");
+
+        // The raw "All Tags" editor: edit, clear and recreate (undo) the URL.
+        let name = read_tags_impl(&p)
+            .unwrap()
+            .all_fields
+            .into_iter()
+            .find(|(_, v)| v == "https://bonobomusic.com")
+            .map(|(k, _)| k)
+            .expect("the URL shows as a raw field");
+        write_raw_field_blocking(&p, &name, "https://bonobo.example").unwrap();
+        assert_eq!(read_tags_impl(&p).unwrap().all_fields.get(&name).map(String::as_str), Some("https://bonobo.example"));
+        write_raw_field_blocking(&p, &name, "").unwrap();
+        assert!(frames_with_id(&id3_of(&p), "WOAR").is_empty());
+        write_raw_field_blocking(&p, &name, "https://bonobomusic.com").unwrap();
+        assert_eq!(frames_with_id(&id3_of(&p), "WOAR").len(), 1, "undoing the clear recreated the URL frame");
         std::fs::remove_dir_all(&dir).ok();
     }
 
