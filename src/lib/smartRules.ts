@@ -158,6 +158,17 @@ function num(s: string | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/**
+ * The year of a Year tag as a number. The tag is often a full date —
+ * ID3v2.4 TDRC and Vorbis DATE hold "2019-05-12" or "2019-05-12T00:00" —
+ * and `Number()` of that is NaN, so those tracks failed every Year rule and
+ * every year range in the AI playlist pool. Null when there is no year.
+ */
+export function yearNumber(s: string | undefined | null): number | null {
+  const m = /^\s*(\d{4})(?!\d)/.exec(s ?? "");
+  return m ? Number(m[1]) : null;
+}
+
 function dateValue(s: string): number | null {
   if (!s) return null;
   const t = Date.parse(s.length === 10 ? `${s}T00:00:00` : s.replace(" ", "T"));
@@ -188,7 +199,7 @@ export function ruleMatches(rule: Rule, t: RuleTrack, now = Date.now()): boolean
   if (rule.op === "notEmpty") return present;
 
   if (kind === "number") {
-    const v = rule.field === "bpm" ? t.bpm : rule.field === "rating" ? t.rating : num(t.year);
+    const v = rule.field === "bpm" ? t.bpm : rule.field === "rating" ? t.rating : yearNumber(t.year);
     const a = num(rule.value);
     if (v === null || a === null) return false;
     // BPM is analysed to fractions; "is 128" must find 127.99 and 128.2.
