@@ -13,7 +13,10 @@ export function buildM3u8(paths: string[], files: Record<string, AudioFile>, tag
     const artist = t?.artist?.trim();
     const title = t?.title?.trim() || f?.filename || basename(p);
     const duration = f?.durationSecs ? Math.round(f.durationSecs) : -1;
-    const label = artist ? `${artist} - ${title}` : title;
+    // One line per entry: a line break inside a title (pasted lyrics, a
+    // multi-line tag) ended the #EXTINF line early and the rest read as a
+    // file path, so players saw a phantom entry and skipped the real one.
+    const label = (artist ? `${artist} - ${title}` : title).replace(/[\r\n]+/g, " ");
     lines.push(`#EXTINF:${duration},${label}`);
     lines.push(p);
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRekordboxPlaylistXml, escapeXmlAttr, pathToLocation } from "./rekordboxExport";
+import { buildM3u8, buildRekordboxPlaylistXml, escapeXmlAttr, pathToLocation } from "./rekordboxExport";
 import type { AudioFile, TagData } from "../types";
 
 describe("escapeXmlAttr", () => {
@@ -46,5 +46,14 @@ describe("buildRekordboxPlaylistXml", () => {
     expect(xml).toContain('Artist="DJ &quot;X&quot;"');
     expect(xml).toContain('TotalTime="62"');
     expect(xml).toContain('Name="Set 1"');
+  });
+});
+
+describe("buildM3u8", () => {
+  it("keeps every entry on two lines even when a tag holds a line break", () => {
+    const path = "C:\\Music\\a.mp3";
+    const tags = { [path]: { title: "Line one\r\nline two", artist: "A", hasCoverArt: false, allFields: {} } as TagData };
+    const out = buildM3u8([path], {}, tags).trim().split("\n");
+    expect(out).toEqual(["#EXTM3U", "#EXTINF:-1,A - Line one line two", path]);
   });
 });
