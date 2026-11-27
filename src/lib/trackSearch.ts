@@ -1,5 +1,5 @@
 import type { AudioFile, TagData } from "../types";
-import { parseSearchableBackup } from "./ytMatch";
+import { foldForMatch, parseSearchableBackup } from "./ytMatch";
 import { parseKey, toCamelot, toOpenKey } from "./keys";
 import { findLanguage } from "./language";
 
@@ -126,7 +126,11 @@ export function trackSearchText(file: AudioFile, tag: TagData | undefined): stri
       if (parsed) parts.push(parsed.stem, parsed.artist, parsed.title, parsed.year);
     }
   }
-  return fold(parts.filter(Boolean).join(" \u0001 "));
+  const text = parts.filter(Boolean).join(" \u0001 ");
+  // A transliteration-folded copy of the same text (see `foldForMatch`), so
+  // "Максим", "Maksim" and "Maxim" find one another whichever way the file
+  // is tagged. Searched with the query's folded form (`Term.alt`).
+  return `${fold(text)} \u0002 ${foldForMatch(text)}`;
 }
 
 /**
@@ -155,6 +159,8 @@ interface Term {
   /** A specific field to look in, or null for "anywhere". */
   field: (keyof TagData | "filename" | "path") | null;
   text: string;
+  /** The transliteration-folded form, for "anywhere" terms; null when it adds nothing. */
+  alt: string | null;
   negated: boolean;
 }
 
@@ -174,7 +180,8 @@ export function parseQuery(query: string): Term[] {
     const field = rawField ? (FIELD_ALIASES[rawField.toLowerCase()] ?? null) : null;
     // An unknown prefix ("foo:bar") is not a field — search it literally.
     const literal = rawField && !field ? fold(`${rawField}:${text}`) : text;
-    terms.push({ field, text: literal, negated: !!neg });
+    const alt = !rawField ? foldForMatch(text) : "";
+    terms.push({ field, text: literal, alt: alt && alt !== text ? alt : null, negated: !!neg });
   }
   return terms;
 }
@@ -200,7 +207,7 @@ export function matchesTerms(
   const all = haystack ?? trackSearchText(file, tag);
   for (const term of terms) {
     const target = term.field ? fieldText(file, tag, term.field) : all;
-    let hit = target.includes(term.text);
+    let hit = target.includes(term.text) || (!term.field && term.alt !== null && target.includes(term.alt));
     // `key:8A` is a musical question, not a substring one: "am" must not find
     // "Bm", and "1m" must find an A minor stored as "Am". Anything that is not
     // a key at all (a half-typed "key:8") still falls back to text.

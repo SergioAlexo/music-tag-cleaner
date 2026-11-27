@@ -51,14 +51,32 @@ describe("cachedTrackSearchText", () => {
 describe("parseQuery", () => {
   it("reads field scoping, negation and quoted phrases", () => {
     expect(parseQuery('artist:brejcha -live "tale of us"')).toEqual([
-      { field: "artist", text: "brejcha", negated: false },
-      { field: null, text: "live", negated: true },
-      { field: null, text: "tale of us", negated: false },
+      { field: "artist", text: "brejcha", alt: null, negated: false },
+      { field: null, text: "live", alt: null, negated: true },
+      { field: null, text: "tale of us", alt: null, negated: false },
     ]);
   });
 
   it("treats an unknown prefix as literal text, not a field", () => {
-    expect(parseQuery("mood:128")).toEqual([{ field: null, text: "mood:128", negated: false }]);
+    expect(parseQuery("mood:128")).toEqual([{ field: null, text: "mood:128", alt: null, negated: false }]);
+  });
+});
+
+describe("transliterated search", () => {
+  const latin = file("C:/music/maksim.mp3");
+  const cyr = file("C:/music/shura.mp3");
+  const t: Record<string, TagData> = {
+    [latin.path]: tag({ artist: "Maksim", title: "Trudnyy Vozrast" }),
+    [cyr.path]: tag({ artist: "Шура", title: "Ты Не Верь Слезам" }),
+  };
+  const find = (q: string) => searchTracks([latin, cyr], t, q).map((h) => h.file.path);
+
+  it("finds a Latin-tagged file from Cyrillic and vice versa", () => {
+    expect(find("Максим")).toEqual([latin.path]);
+    expect(find("Трудный")).toEqual([latin.path]);
+    expect(find("Maxim")).toEqual([latin.path]);
+    expect(find("shura")).toEqual([cyr.path]);
+    expect(find("slezam")).toEqual([cyr.path]);
   });
 });
 

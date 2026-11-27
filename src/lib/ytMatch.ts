@@ -94,6 +94,133 @@ function tokens(value: string): string[] {
   return n ? n.split(" ") : [];
 }
 
+/*
+ * ── Transliteration folding ────────────────────────────────────────────────
+ *
+ * The owner's library spells Russian/Ukrainian (and Hebrew) songs both ways:
+ * some files are tagged "Максим - Трудный возраст", others "Maksim - Trudnyy
+ * Vozrast", and a YouTube Music playlist can use either. Without folding,
+ * the two spellings share no characters and the right file never even gets
+ * offered.
+ *
+ * Cyrillic: both scripts are folded to one loose Latin spelling, so
+ * "Трудный", "Trudnyy", "Trudniy" and "Trudnij" all read "trudni", and
+ * "Царица" / "Tsaritsa" / "Tzaritsa" / "Carica" all read "carica". The Latin
+ * rules run on every string (both sides of every comparison), so two Latin
+ * spellings that were already equal stay equal — the fold can only bring
+ * near-misses closer, never push an exact match apart.
+ *
+ * Hebrew is written without vowels, so "אני אוהב אותך" and "Ani Ohev Otach"
+ * can't be compared letter for letter. Every string also gets a consonant
+ * *skeleton* ("n hb th" for both), and a Hebrew-script string is compared to a
+ * non-Hebrew one by skeleton only — never Latin to Latin, where dropping the
+ * vowels would blur "Bad" into "Bed".
+ */
+
+const CYRILLIC_TO_LATIN: Record<string, string> = {
+  а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "io", ж: "zh", з: "z",
+  и: "i", й: "i", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r",
+  с: "s", т: "t", у: "u", ф: "f", х: "h", ц: "c", ч: "ch", ш: "sh", щ: "sh",
+  ъ: "", ы: "i", ь: "", э: "e", ю: "iu", я: "ia",
+  // Ukrainian / Belarusian extras.
+  і: "i", ї: "i", є: "e", ґ: "g", ў: "u",
+};
+
+/** Ukrainian-only letters — a string carrying one is Ukrainian, where "г" is
+ * an H ("Гарна" → "Harna"), not the Russian G. */
+const UKRAINIAN_MARKERS = /[іїєґ]/i;
+
+const HEBREW = /[א-ת]/;
+
+const HEBREW_TO_LATIN: Record<string, string> = {
+  א: "", ב: "b", ג: "g", ד: "d", ה: "h", ז: "z", ח: "h", ט: "t", י: "",
+  כ: "k", ך: "k", ל: "l", מ: "m", ם: "m", נ: "n", ן: "n", ס: "s", ע: "",
+  פ: "p", ף: "p", צ: "c", ץ: "c", ק: "k", ר: "r", ש: "sh", ת: "t",
+};
+
+/** One Hebrew word to consonants. Vav is a consonant only word-initially
+ * (the "and" prefix) or doubled; otherwise it is the vowel o/u. A word-final
+ * he is the vowel a/e ("אהבה" = ahava). Alef, ayin and yod carry vowels. */
+function hebrewWord(word: string): string {
+  let out = "";
+  for (let i = 0; i < word.length; i++) {
+    const ch = word[i];
+    if (ch === "ו") {
+      if (word[i + 1] === "ו") {
+        out += "v";
+        i++;
+      } else if (i === 0) out += "v";
+      continue;
+    }
+    if (ch === "ה" && i === word.length - 1 && i > 0) continue;
+    out += HEBREW_TO_LATIN[ch] ?? ch;
+  }
+  return out;
+}
+
+/** Script-level transliteration, run on the raw string before
+ * `normalizeForMatch` (which would otherwise fold й→и and ё→е first). */
+function transliterate(value: string): string {
+  // Apostrophes mark a soft sign or the Ukrainian apostrophe inside a word
+  // ("Lyubov'", "м'ята"); left in, they split one word into two tokens.
+  let s = value.toLowerCase().replace(/['’ʼ`]/g, "");
+  if (/\p{Script=Cyrillic}/u.test(s)) {
+    const ukrainian = UKRAINIAN_MARKERS.test(s);
+    s = s.replace(/\p{Script=Cyrillic}/gu, (ch) =>
+      ch === "г" && ukrainian ? "h" : (CYRILLIC_TO_LATIN[ch] ?? ch),
+    );
+  }
+  if (HEBREW.test(s)) {
+    s = s
+      .replace(/[֑-ׇ׳״]/g, "") // niqqud, cantillation, geresh, gershayim
+      .replace(/[א-ת]+/g, hebrewWord);
+  }
+  return s;
+}
+
+/** Folds the common alternative Latin spellings of one Cyrillic letter to a
+ * single form. Input is already `normalizeForMatch`ed (lowercase, tokens). */
+function latinFold(s: string): string {
+  return s
+    .replace(/shch|sch/g, "sh") // щ
+    .replace(/tch/g, "ch") // ч, German/French style
+    .replace(/dzh/g, "j") // дж
+    .replace(/kh/g, "h") // х
+    .replace(/t[sz]/g, "c") // ц
+    .replace(/x/g, "ks")
+    .replace(/w/g, "v")
+    .replace(/y/g, "i") // ы, й, и (Ukrainian), я/ю/ё's leading Y
+    .replace(/(?<=[aeiou])j|j(?=[aeiou])/g, "i") // й / я / ю / є written with J
+    .replace(/ie/g, "e") // е / є written "ye"
+    .replace(/i{2,}/g, "i"); // "Trudnyy" → "trudnii" → "trudni"
+}
+
+/** The folded comparison key for a string: what every matcher comparison
+ * actually works on. */
+export function foldForMatch(value: string): string {
+  return latinFold(normalizeForMatch(transliterate(value)));
+}
+
+/** Consonant skeleton of a folded string, for Hebrew ↔ Latin comparison only. */
+function skeletonize(norm: string): string {
+  const out: string[] = [];
+  for (const word of norm.split(" ")) {
+    const w = word
+      .replace(/(?<=[aeiou])h$/, "") // "Torah" — the same silent final he
+      .replace(/sh/g, "s")
+      .replace(/ch/g, "h")
+      .replace(/ph/g, "p")
+      .replace(/[kq]/g, "h") // ח / כ / ק are written k, ch, kh or h
+      .replace(/[vb]/g, "b") // ב is b or v
+      .replace(/f/g, "p") // פ is p or f
+      .replace(/j/g, "g") // ג׳
+      .replace(/[aeiou]/g, "")
+      .replace(/(.)\1+/g, "$1");
+    if (w) out.push(w);
+  }
+  return out.join(" ");
+}
+
 /** Splits a video title on an "Artist - Title"-style separator, for the
  * *matcher's* internal scoring only — never for display or artist
  * resolution (see `buildWanted`). Requires whitespace around the dash so
@@ -202,6 +329,10 @@ export interface Prepared {
   weight: number;
   /** Character histogram over `ALPHABET`, for the edit-distance lower bound. */
   chars: Int32Array;
+  /** The source was written in Hebrew script. */
+  hebrew: boolean;
+  /** Consonant skeleton (see `skeletonize`); null on a skeleton itself. */
+  skel: Prepared | null;
 }
 
 /** a-z, 0-9, space, then 32 shared buckets for every other script. Characters
@@ -217,7 +348,14 @@ function charBucket(code: number): number {
 }
 
 export function prepare(value: string): Prepared {
-  const norm = normalizeForMatch(value);
+  const norm = foldForMatch(value);
+  const p = prepareNorm(norm, false, null);
+  p.hebrew = HEBREW.test(value);
+  p.skel = prepareNorm(skeletonize(norm), false, null);
+  return p;
+}
+
+function prepareNorm(norm: string, hebrew: boolean, skel: Prepared | null): Prepared {
   const toks = norm ? norm.split(" ") : [];
   const counts = new Map<string, number>();
   let weight = 0;
@@ -227,13 +365,22 @@ export function prepare(value: string): Prepared {
   }
   const chars = new Int32Array(ALPHABET);
   for (let i = 0; i < norm.length; i++) chars[charBucket(norm.charCodeAt(i))]++;
-  return { norm, len: norm.length, tokens: toks, counts, weight, chars };
+  return { norm, len: norm.length, tokens: toks, counts, weight, chars, hebrew, skel };
+}
+
+/** A skeleton match is weaker evidence than a full spelling match (no vowels
+ * to disagree on), so it never quite reaches 1.0 on its own. */
+const SKELETON_FACTOR = 0.97;
+
+/** Hebrew script on exactly one side: only the skeletons are comparable. */
+function crossScript(a: Prepared, b: Prepared): boolean {
+  return a.hebrew !== b.hebrew && a.skel !== null && b.skel !== null;
 }
 
 /** 0-1 similarity ratio from edit distance, normalized by the longer string's length. */
 export function stringSimilarity(a: string, b: string): number {
-  const na = normalizeForMatch(a);
-  const nb = normalizeForMatch(b);
+  const na = foldForMatch(a);
+  const nb = foldForMatch(b);
   if (!na && !nb) return 1;
   if (!na || !nb) return 0;
   const maxLen = Math.max(na.length, nb.length);
@@ -297,6 +444,9 @@ export function tokenSimilarity(a: string, b: string): number {
  * implementation.
  */
 export function preparedTextSimilarity(a: Prepared, b: Prepared, minUseful = 0): number {
+  if (crossScript(a, b)) {
+    return SKELETON_FACTOR * preparedTextSimilarity(a.skel!, b.skel!, minUseful / SKELETON_FACTOR);
+  }
   if (!a.len && !b.len) return 1;
   if (!a.len || !b.len) return 0;
   const tok = preparedTokenSimilarity(a, b);
@@ -458,7 +608,7 @@ export function buildIdentity(file: AudioFile, tag: TagData | undefined): TrackI
   const version = new Set<string>();
   for (const src of versionSources) {
     if (!src) continue;
-    for (const v of versionSignature(src)) version.add(v);
+    for (const v of versionSignature(src)) version.add(foldForMatch(v));
   }
 
   return {
@@ -525,7 +675,8 @@ export function buildWanted(entry: PlaylistEntry): WantedEntry {
     title,
     raw,
     durationSecs: entry.durationSecs,
-    version: versionSignature(entry.title),
+    // Folded like the identity side, so "(Цой Remix)" = "(Tsoy Remix)".
+    version: new Set([...versionSignature(entry.title)].map(foldForMatch)),
     // With no artist the combined string *is* the raw title; sharing the
     // object lets the scorer skip a whole duplicate comparison per candidate.
     combinedP: artist ? prepare(`${artist} ${matchTitle}`) : rawP,
@@ -604,6 +755,10 @@ const ARTIST_MISMATCH_FACTOR = 0.7;
  * underestimate here would wrongly trigger the mismatch penalty.
  */
 function artistAgreement(a: Prepared, b: Prepared): number {
+  if (crossScript(a, b)) {
+    a = a.skel!;
+    b = b.skel!;
+  }
   const sim = preparedTextSimilarity(a, b);
   if (!a.weight || !b.weight) return sim;
   const small = a.counts.size <= b.counts.size ? a : b;
@@ -812,10 +967,27 @@ interface CollectionIndex {
 
 const PREFIX_LEN = 3;
 
-function keysOf(p: Prepared, into: Set<string>): void {
+/**
+ * Index keys for one string. Skeleton tokens (for Hebrew ↔ Latin) live in
+ * their own namespaces so they never widen a same-script shortlist: a
+ * library track posts its skeleton under "~", and additionally under "^" when
+ * it is itself Hebrew. A Hebrew entry looks up "~" (every track's skeleton);
+ * any other entry looks up "^" (only Hebrew tracks' skeletons).
+ */
+function keysOf(p: Prepared, into: Set<string>, side: "track" | "entry" = "track"): void {
   for (const t of p.tokens) {
     into.add(t);
     if (t.length > PREFIX_LEN) into.add(t.slice(0, PREFIX_LEN));
+  }
+  if (!p.skel) return;
+  for (const t of p.skel.tokens) {
+    if (t.length < 2) continue;
+    if (side === "track") {
+      into.add(`~${t}`);
+      if (p.hebrew) into.add(`^${t}`);
+    } else {
+      into.add(p.hebrew ? `~${t}` : `^${t}`);
+    }
   }
 }
 
@@ -839,10 +1011,10 @@ function buildCollectionIndex(identities: TrackIdentity[]): CollectionIndex {
 /** Indices of the tracks worth scoring against this entry. */
 function shortlistFor(index: CollectionIndex, want: WantedEntry): number[] {
   const keys = new Set<string>();
-  keysOf(want.combinedP, keys);
-  keysOf(want.rawP, keys);
-  keysOf(want.titleP, keys);
-  keysOf(want.artistP, keys);
+  keysOf(want.combinedP, keys, "entry");
+  keysOf(want.rawP, keys, "entry");
+  keysOf(want.titleP, keys, "entry");
+  keysOf(want.artistP, keys, "entry");
 
   const hit = new Set<number>();
   for (const k of keys) {

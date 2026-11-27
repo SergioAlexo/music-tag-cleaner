@@ -4,6 +4,7 @@ import {
   buildIdentity,
   buildWanted,
   CONFIDENT_THRESHOLD,
+  foldForMatch,
   matchPlaylist,
   normalizeForMatch,
   parseSearchableBackup,
@@ -478,6 +479,63 @@ describe("non-Latin names", () => {
     expect(normalizeForMatch("D.J. Smash")).toBe(normalizeForMatch("DJ Smash"));
     expect(normalizeForMatch("GAYAZOV$ BROTHER$")).toBe("gayazovs brothers");
     expect(normalizeForMatch("Mr. Brightside")).toBe("mr brightside");
+  });
+});
+
+// The owner tags some Russian/Ukrainian/Hebrew songs in their own script and
+// others transliterated into Latin letters; the playlist may use either.
+describe("transliterated names", () => {
+  const collection: [string, string][] = [
+    ["Maksim", "Trudnyy Vozrast"],
+    ["Anna Asti", "Tsaritsa"],
+    ["Шура", "Ты Не Верь Слезам"],
+    ["Okean Elzy", "Obijmy"],
+    ["Omer Adam", "Tel Aviv"],
+    ["Eyal Golan", "Ani Ohev Otach"],
+    ["עומר אדם", "שני משוגעים"],
+    ["Static & Ben El", "Tudo Bom"],
+  ];
+  const files = collection.map(([a, t]) => file(`C:/m/${a} - ${t}.mp3`));
+  const tags = Object.fromEntries(collection.map(([artist, title], i) => [files[i].path, tag({ artist, title })]));
+  const run = (...titles: string[]) =>
+    matchPlaylist(titles.map((t, i) => ({ ...entry(i, t), source: "text" as const })), files, tags).map((m) =>
+      m.status === "missing" ? "missing" : tags[m.candidates[0].path].title,
+    );
+
+  it("folds the common Latin spellings of one Cyrillic word together", () => {
+    for (const v of ["Трудный", "Trudnyy", "Trudniy", "Trudnij", "Trudny"]) expect(foldForMatch(v)).toBe("trudni");
+    for (const v of ["Царица", "Tsaritsa", "Tzaritsa", "Carica"]) expect(foldForMatch(v)).toBe("carica");
+    for (const v of ["Хочу", "Khochu", "Hochu"]) expect(foldForMatch(v)).toBe("hochu");
+    expect(foldForMatch("Обійми")).toBe(foldForMatch("Obiymy"));
+    expect(foldForMatch("Обійми")).toBe(foldForMatch("Obijmy"));
+  });
+
+  it("matches Cyrillic playlist rows to Latin-tagged files", () => {
+    expect(run("Максим — Трудный возраст (Intro)", "Anna Asti — Царица", "Океан Ельзи — Обійми")).toEqual([
+      "Trudnyy Vozrast",
+      "Tsaritsa",
+      "Obijmy",
+    ]);
+  });
+
+  it("matches Latin playlist rows to Cyrillic-tagged files", () => {
+    expect(run("Shura - Ty Ne Ver Slezam")).toEqual(["Ты Не Верь Слезам"]);
+  });
+
+  it("matches Hebrew script against transliterated Hebrew, both ways", () => {
+    expect(run("עומר אדם - תל אביב", "אייל גולן - אני אוהב אותך", "Omer Adam - Shnei Meshugaim")).toEqual([
+      "Tel Aviv",
+      "Ani Ohev Otach",
+      "שני משוגעים",
+    ]);
+  });
+
+  it("never auto-accepts a song the library lacks", () => {
+    // Same artist, other song: at most offered to confirm, never "matched".
+    for (const t of ["Максим — Знаешь ли ты", "עומר אדם - מלכת השושנים"]) {
+      const [m] = matchPlaylist([{ ...entry(0, t), source: "text" as const }], files, tags);
+      expect(m.status).not.toBe("matched");
+    }
   });
 });
 
