@@ -3120,7 +3120,7 @@ CLI on a deliberately messy list; link search run through real yt-dlp. Page
 driven in a browser with Tauri mocked (swap / leave the page during a fetch,
 rename, drafts, copy). Not yet tried in the installed app.
 
-### 82. Cyrillic ⇄ Latin: Latin artists, both-scripts search alias, Latin file names — unreleased (planned v0.25.0)
+### 82. Cyrillic ⇄ Latin: Latin artists, both-scripts search alias, Latin file names — v0.25.0
 
 **Not released yet; not tried in the installed app.**
 
@@ -3160,7 +3160,7 @@ names.**
 `cyrillicLatin.test.ts`). Rules match the scripts used on the real library.
 Not yet click-tested in the app.
 
-### 83. Owner batch: Unify IDs removed, one collection folder (flat), library year check, drag out to Rekordbox, Codex CLI backend — unreleased (planned v0.25.0)
+### 83. Owner batch: Unify IDs removed, one collection folder (flat), library year check, drag out to Rekordbox, Codex CLI backend — v0.25.0
 
 **Not released yet; not tried in the installed app.** Asked for 2026-11-29.
 
@@ -3203,7 +3203,7 @@ pm`, `~/.local/bin`. Probe, install (`npm i -g @openai/codex`),
 **Verification.** `npm run build`, 494 Vitest, 293 Rust tests pass (new
 organize flat-pattern test, Codex error classification). No click-testing yet.
 
-### 84. Playlists → Export to USB (CDJ/XDJ stick with cues, grids, artwork) — unreleased (planned v0.25.0)
+### 84. Playlists → Export to USB (CDJ/XDJ stick with cues, grids, artwork) — v0.25.0
 
 **Not released yet; not tried on a real player.** Owner asked for an rbxport-like
 export with playlists, hot cues, beat grids and artwork. rbxport (TRIODE) is a

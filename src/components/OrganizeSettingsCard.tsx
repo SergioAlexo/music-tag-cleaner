@@ -133,18 +133,10 @@ export function OrganizeSettingsCard({
   return (
     <Card>
       <CardHeader
-        title="Organize and library file"
-        hint="Move tracks into a tidy collection folder, and keep the library index somewhere you can back up"
+        title="Move to collection and library index"
+        hint="Move to collection puts files straight into your Library folder (set under Library above; no subfolders, names kept). The library index is the app's own database of scanned tracks, not a music folder."
       />
       <div className="px-5 py-2">
-        <Row
-          label="Collection folder"
-          hint="Move to collection puts files straight into your Library folder (no subfolders, file names kept). Change it under Library above."
-        >
-          <span className="max-w-[26rem] truncate font-mono text-xs" title={settings.libraryFolder}>
-            {settings.libraryFolder || "(choose a Library folder first)"}
-          </span>
-        </Row>
         <Row
           label="Move automatically after saving tags"
           hint="Saved files outside the Library folder are moved into it (breaks Rekordbox paths; use Relocate)"
@@ -161,7 +153,7 @@ export function OrganizeSettingsCard({
         <div className="my-2 border-t" />
 
         <Row
-          label="Library file location"
+          label="Library index file (database)"
           hint={
             db
               ? `${db.path}${db.isDefault ? " (default)" : ""}${db.configuredMissing ? " - chosen location unavailable, using the default" : ""}`
