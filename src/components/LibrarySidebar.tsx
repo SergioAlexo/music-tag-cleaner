@@ -525,7 +525,7 @@ export function LibrarySidebar({
           (filteredGroups.length === 0 ? (
             <p className="px-1.5 py-2 text-xs text-muted-foreground">
               {trackGroups.length === 0
-                ? "No multi-format tracks. Convert a file, or run Unify IDs to link matches."
+                ? "No multi-format tracks yet. Converting a file links the copy to the original."
                 : "No tracks match."}
             </p>
           ) : (

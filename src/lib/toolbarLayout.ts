@@ -23,14 +23,15 @@ export const BUILTIN_TOOLBAR_ITEMS = [
   { id: "backupArchive", label: "Backup Archive" },
   { id: "sep1", label: "Divider" },
   { id: "aiClean", label: "AI Clean" },
+  { id: "libraryYears", label: "Check Years (Library)" },
   { id: "sep2", label: "Divider" },
   { id: "capitalization", label: "Capitalization" },
   { id: "characters", label: "Characters" },
   { id: "removeChars", label: "Remove characters" },
+  { id: "cyrLatin", label: "Cyrillic ⇄ Latin" },
   { id: "clearFields", label: "Clear Fields" },
   { id: "sep3", label: "Divider" },
   { id: "generateIds", label: "Generate IDs" },
-  { id: "unifyIds", label: "Unify IDs" },
   { id: "rekordboxToTags", label: "Rekordbox → tags" },
   { id: "convert", label: "Convert" },
   { id: "stems", label: "Stems" },
@@ -100,7 +101,7 @@ export function fieldsToClearKeeping(keep: string[], paths: string[], tags: Step
 
 /**
  * Features that can be a step of a sequence. Ones that only open a dialog
- * (Convert, Stems, Find Art, Junk Art, Unify IDs, Backup Archive) are left
+ * (Convert, Stems, Find Art, Junk Art, Backup Archive) are left
  * out: the sequence would race on while the dialog is still open.
  */
 export interface SequenceStepDef {
@@ -145,6 +146,11 @@ export const SEQUENCE_STEPS: Record<string, SequenceStepDef> = {
     preview: true,
     build: (paths, _step, { settings }) =>
       settings.removeChars ? { action: "tags.standardize", params: { paths, scope: "removeChars" } } : null,
+  },
+  cyrLatin: {
+    label: "Cyrillic ⇄ Latin",
+    preview: true,
+    build: (paths) => ({ action: "tags.cyrLatin", params: { paths } }),
   },
   clearFields: {
     label: "Clear Fields",

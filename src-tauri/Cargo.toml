@@ -36,7 +36,7 @@ trash = "5"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "bmp", "webp"] }
 rusty-chromaprint = "0.3.0"
 symphonia = { version = "0.6.1", features = ["mp3", "flac", "aac", "isomp4", "wav", "ogg", "vorbis", "aiff"] }
-rusqlite = { version = "0.40.2", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 blake3 = "1.8.7"
 zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2"] }
 quick-xml = "0.42.0"
@@ -54,6 +54,9 @@ cbc = "0.1"
 hmac = "0.12"
 sha2 = "0.10"
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+tauri-plugin-drag = "2"
+baken-export = "4.15.2"
+baken-core = "4.15.2"
 
 # Windows-only: raw volume access for the FAT32 formatter. Pinned to the same
 # major as the copy Tauri already pulls in, so the tree carries one `windows`.

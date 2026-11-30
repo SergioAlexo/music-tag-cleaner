@@ -1,5 +1,7 @@
 import { basename, type Capitalization, type CharReplacement, type PendingChange, type TagData } from "../types";
 
+import { artistToLatin, mergedNameMaps, textToLatin, type NameMaps } from "./cyrillicLatin";
+
 export const DEFAULT_REPLACEMENTS: CharReplacement[] = [
   { from: "&", to: "N", enabled: true },
   { from: "$", to: "S", enabled: true },
@@ -258,21 +260,40 @@ export function sanitizeForFilenameStrict(value: string): string {
   return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
 }
 
+/** What the rename needs to spell Cyrillic in Latin (see `lib/cyrillicLatin.ts`). */
+export interface RenameScriptHints {
+  /** Official-name maps; the built-in list when omitted. */
+  maps?: NameMaps;
+  genre?: string;
+  language?: string;
+}
+
+let defaultMaps: NameMaps | null = null;
+
 /**
  * Builds the standard rename stem from tag values: "Artist - Title - uid".
  * `strict` folds each part down to plain ASCII (see
  * `sanitizeForFilenameStrict`); the layout is the same either way. Empty
  * parts are dropped, so a missing artist or uid doesn't leave a stray
  * separator.
+ *
+ * Cyrillic is always written in Latin letters first (the owner's rule since
+ * v0.25: file names are strictly Latin), using the artist's official spelling
+ * when it is known ("Скриптонит" → "Scriptonite"). The tags themselves keep
+ * whatever script they are in; only the file name changes.
  */
 export function buildRenameStem(
   artist: string | undefined,
   title: string | undefined,
   uid: string | undefined,
   strict = false,
+  hints: RenameScriptHints = {},
 ): string {
   const sanitize = strict ? sanitizeForFilenameStrict : sanitizeForFilename;
-  const parts = [artist, title, uid]
+  const maps = hints.maps ?? (defaultMaps ??= mergedNameMaps(undefined));
+  const latinArtist = artist ? artistToLatin(artist, maps, hints.genre, hints.language) : artist;
+  const latinTitle = title ? textToLatin(title, hints.genre, hints.language) : title;
+  const parts = [latinArtist, latinTitle, uid]
     .map((p) => sanitize((p ?? "").trim()))
     .filter((p) => p.length > 0);
   // Both modes read the same way now that strict keeps spaces; they differ

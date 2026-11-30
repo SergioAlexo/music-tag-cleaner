@@ -244,7 +244,14 @@ export function AiPlaylistBuilder({
     setRunning(true);
     try {
       const ai =
-        settings.aiBackend === "claude"
+        settings.aiBackend === "codex"
+          ? await invoke<PlaylistAiResult>("codex_playlist_batch", {
+              pool: poolInputs,
+              instructions,
+              sets: setSpecs,
+              model: settings.codexModel || null,
+            })
+          : settings.aiBackend === "claude"
           ? await invoke<PlaylistAiResult>("claude_playlist_batch", {
               pool: poolInputs,
               instructions,

@@ -73,7 +73,6 @@ export interface AppEnv {
     generateIds: () => Promise<unknown> | void;
     rekordboxToTags: () => Promise<unknown> | void;
     migrateTrackIds: () => Promise<unknown> | void;
-    startUnify: () => Promise<unknown> | void;
     standardizeArtwork: () => Promise<unknown> | void;
     squareArtwork: () => Promise<unknown> | void;
     removeArt: (paths: string[]) => Promise<unknown> | void;
@@ -108,6 +107,8 @@ export interface AppEnv {
     showCompare: () => void;
     fetchLyrics: (paths: string[]) => Promise<unknown> | void;
     detectLanguage: (paths: string[]) => Promise<unknown> | void;
+    cyrLatin: (paths: string[]) => Promise<unknown> | void;
+    libraryYears: () => Promise<unknown> | void;
   };
 }
 
@@ -593,17 +594,6 @@ export function registerAppActions(reg: ActionRegistry, get: () => AppEnv): void
   });
 
   reg.register({
-    id: "tags.unifyIds",
-    title: "Start Unify IDs",
-    description: "Scans loaded files for the same song in several formats and opens the Unify dialog for the person to confirm.",
-    params: NO_PARAMS,
-    run: async () => {
-      await env().h.startUnify();
-      return { dialogOpened: true };
-    },
-  });
-
-  reg.register({
     id: "changes.apply",
     title: "Apply the waiting preview",
     description: "Writes every included row of the preview built by a previous action. Undoable.",
@@ -971,6 +961,34 @@ export function registerAppActions(reg: ActionRegistry, get: () => AppEnv): void
     run: async (p: { paths: string[] }) => {
       loaded(p.paths);
       await env().h.detectLanguage(p.paths);
+      await reg.settle();
+      return { previewBuilt: !!env().pending, rows: env().pending?.filter((r) => r.changed).length ?? 0 };
+    },
+  });
+
+  reg.register({
+    id: "library.checkYears",
+    title: "Check years across the whole library (AI)",
+    description:
+      "Asks the AI for each indexed track's original-song year without loading the collection, then opens only the tracks whose year would change in a new tab as a preview (apply with changes.apply). Asks the person to confirm first.",
+    params: NO_PARAMS,
+    confirmsItself: true,
+    run: async () => {
+      await env().h.libraryYears();
+      await reg.settle();
+      return { previewBuilt: !!env().pending, rows: env().pending?.filter((r) => r.changed).length ?? 0 };
+    },
+  });
+
+  reg.register({
+    id: "tags.cyrLatin",
+    title: "Preview Cyrillic ⇄ Latin",
+    description:
+      "Builds a preview that rewrites Cyrillic artist tags in Latin (official spellings first) and writes a both-scripts search alias (e.g. 'Max Barskih / Макс Барских - Tumany / Туманы') into the alias field from Settings. Apply with changes.apply.",
+    params: obj({ paths: paths() }, ["paths"]),
+    run: async (p: { paths: string[] }) => {
+      loaded(p.paths);
+      await env().h.cyrLatin(p.paths);
       await reg.settle();
       return { previewBuilt: !!env().pending, rows: env().pending?.filter((r) => r.changed).length ?? 0 };
     },

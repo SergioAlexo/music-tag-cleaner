@@ -44,7 +44,10 @@ pub struct OrganizeItem {
     pub track_id: Option<String>,
 }
 
-pub const DEFAULT_PATTERN: &str = "{genre}/{artist} - {title}.{ext}";
+/// Flat: every file lands directly in the Library folder under its own name.
+/// The owner wants one folder of tracks, no Genre/Artist tree (DJ software
+/// browses by tags, and subfolders only made paths longer and Relocate harder).
+pub const DEFAULT_PATTERN: &str = "{filename}.{ext}";
 /// Windows' classic MAX_PATH is 260 including the terminator; stay clear of it
 /// so the moved file is still openable by every DJ app.
 const MAX_TOTAL_PATH: usize = 250;
@@ -101,6 +104,7 @@ fn token_value(item: &OrganizeItem, token: &str, ext: &str, stem_fallback: &str)
         "key" => Some(clean(&item.key).unwrap_or_default()),
         "trackid" => Some(clean(&item.track_id).unwrap_or_default()),
         "ext" => Some(ext.to_string()),
+        "filename" => Some(stem_fallback.to_string()),
         _ => None,
     }
 }
@@ -648,7 +652,7 @@ pub struct SnapshotInfo {
 fn dump_table(conn: &Connection, table: &str) -> Result<Vec<Value>, String> {
     // `table` comes from sqlite_master / a constant, never from the user.
     let mut stmt = conn.prepare(&format!("SELECT * FROM \"{table}\"")).map_err(|e| e.to_string())?;
-    let cols: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
+    let cols: Vec<String> = stmt.column_names().map(|s| s.to_string()).collect();
     let rows = stmt
         .query_map([], |r| {
             let mut m = Map::new();
@@ -802,6 +806,15 @@ pub fn snapshot_on_exit(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    /// The old genre/artist layout, still a valid pattern; the tests use it to exercise folders.
+    const TREE: &str = "{genre}/{artist} - {title}.{ext}";
+
+    #[test]
+    fn default_pattern_is_flat_and_keeps_the_file_name() {
+        let rel = render_pattern(DEFAULT_PATTERN, &item("C:/in/sub/Max Korzh - Optimist.MP3"), 10).unwrap();
+        assert_eq!(rel, PathBuf::from("Max Korzh - Optimist.mp3"));
+    }
+
     use super::*;
 
     fn tmp(name: &str) -> PathBuf {
@@ -823,7 +836,7 @@ mod tests {
 
     #[test]
     fn pattern_strips_illegal_chars_and_keeps_levels() {
-        let rel = render_pattern(DEFAULT_PATTERN, &item("C:/x/a.MP3"), 10).unwrap();
+        let rel = render_pattern(TREE, &item("C:/x/a.MP3"), 10).unwrap();
         let parts: Vec<_> = rel.iter().map(|s| s.to_str().unwrap()).collect();
         assert_eq!(parts, ["House", "AC-DC - Who_ Made_ Who_.mp3"]);
     }
@@ -851,7 +864,7 @@ mod tests {
         let mut it = item("C:/x/a.mp3");
         it.title = Some("T".repeat(400));
         let root = "C:/Music/Collection";
-        let rel = render_pattern(DEFAULT_PATTERN, &it, root.len()).unwrap();
+        let rel = render_pattern(TREE, &it, root.len()).unwrap();
         let full = format!("{root}/{}", rel.to_string_lossy());
         assert!(full.chars().count() <= MAX_TOTAL_PATH, "{}", full.chars().count());
         assert!(rel.to_string_lossy().ends_with(".mp3"));
@@ -872,7 +885,7 @@ mod tests {
             title: Some("T".into()),
             ..Default::default()
         };
-        let plan = plan_moves(&[mk(&a), mk(&b)], root.to_str().unwrap(), DEFAULT_PATTERN);
+        let plan = plan_moves(&[mk(&a), mk(&b)], root.to_str().unwrap(), TREE);
         assert_eq!(plan[0].status, "move");
         assert_eq!(plan[1].status, "renamed"); // same batch target
         assert!(plan[1].to.ends_with("A - T (2).mp3"));
@@ -881,7 +894,7 @@ mod tests {
         fs::create_dir_all(root.join("G")).unwrap();
         let placed = root.join("G").join("A - T.mp3");
         fs::write(&placed, b"x").unwrap();
-        let plan = plan_moves(&[mk(&placed)], root.to_str().unwrap(), DEFAULT_PATTERN);
+        let plan = plan_moves(&[mk(&placed)], root.to_str().unwrap(), TREE);
         assert_eq!(plan[0].status, "inPlace");
         let _ = fs::remove_dir_all(d);
     }

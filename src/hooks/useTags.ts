@@ -11,6 +11,7 @@ import {
   type TagReadResult,
 } from "../types";
 import { buildRenameStem, formatTrackId, isUid } from "../lib/standardize";
+import type { NameMaps } from "../lib/cyrillicLatin";
 
 /** Backup-field argument for write_tags (null disables the searchable backup). */
 function backupArg(s: Settings): string | null {
@@ -397,6 +398,7 @@ export function useTags() {
     map: Record<string, TagData>,
     trackIdDigits = 6,
     strict = false,
+    maps?: NameMaps,
   ): Promise<ApplyResult & { mapping: Record<string, AudioFile> }> => {
     let written = 0;
     const errors: string[] = [];
@@ -407,7 +409,11 @@ export function useTags() {
       const tags = map[file.path];
       if (!tags) continue;
       const uid = isUid(tags.trackId, trackIdDigits) ? tags.trackId : undefined;
-      const stem = buildRenameStem(tags.artist, tags.title, uid, strict);
+      const stem = buildRenameStem(tags.artist, tags.title, uid, strict, {
+        maps,
+        genre: tags.genre,
+        language: tags.language,
+      });
       if (!stem) {
         errors.push(`${file.filename}: no usable characters to build a name from`);
         continue;

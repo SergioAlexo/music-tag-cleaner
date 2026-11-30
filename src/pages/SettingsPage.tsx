@@ -21,6 +21,7 @@ import {
 import type {
   CharReplacement,
   ClaudeCliInfo,
+  CodexCliInfo,
   DjApp,
   ImportResult,
   OllamaStatus,
@@ -41,6 +42,7 @@ import {
 import { migrate, mergeWithDefaults, CURRENT_SETTINGS_VERSION, DEFAULT_SETTINGS } from "../hooks/useSettings";
 import { STANDARDIZE_FIELDS } from "../hooks/useTags";
 import { ALLOWED_DESCRIPTION, DEFAULT_FLAG_EXTRA_CHARS } from "../lib/standardize";
+import { ALIAS_FIELDS, DEFAULT_NAME_PAIRS, formatNamePairs, parseNamePairs } from "../lib/cyrillicLatin";
 import { SHORTCUTS, comboFromEvent, shortcutFor } from "../lib/shortcuts";
 import type { GenreGroup } from "../lib/genres";
 import { Badge, Button, Card, CardHeader, Row, cn, inputClass, selectClass } from "../components/ui";
@@ -1071,6 +1073,19 @@ export function SettingsPage({
             </>
           )}
           <Row
+            label="ChatGPT (Codex CLI)"
+            hint="Drives the OpenAI Codex CLI signed into your ChatGPT account — no API key"
+          >
+            <input
+              type="radio"
+              name="backend"
+              className="accent-[var(--primary)]"
+              checked={settings.aiBackend === "codex"}
+              onChange={() => set("aiBackend", "codex")}
+            />
+          </Row>
+          {settings.aiBackend === "codex" && <CodexBackendPanel settings={settings} set={set} notify={notify} />}
+          <Row
             label="Manual — use any AI"
             hint="Copy the prompt into ChatGPT, Claude, Gemini… then paste the answer back"
           >
@@ -1792,7 +1807,7 @@ export function SettingsPage({
           </Row>
           <Row
             label="Strict file names"
-            hint='Rename to Standard folds accents away and drops punctuation, keeping letters, numbers and spaces — e.g. "Beyonce - Halo - 000123" instead of "Beyoncé - Halo! - 000123". Cyrillic (Russian/Ukrainian) is kept as written.'
+            hint='Rename to Standard folds accents away and drops punctuation, keeping letters, numbers and spaces — e.g. "Beyonce - Halo - 000123" instead of "Beyoncé - Halo! - 000123". Cyrillic is always written in Latin letters in file names (official artist spellings from Cyrillic ⇄ Latin below), whether this is on or not.'
           >
             <Toggle
               checked={settings.strictFilenames}
@@ -1810,6 +1825,8 @@ export function SettingsPage({
           </Row>
         </div>
       </Card>
+
+      <CyrLatinCard settings={settings} set={set} />
 
       <Card>
         <CardHeader
@@ -2039,6 +2056,182 @@ export function SettingsPage({
         </Card>
       </div>
     )}
+    </>
+  );
+}
+
+/**
+ * Settings for the "Cyrillic ⇄ Latin" toolbar action and the Latin file names
+ * of Rename to Standard. The names box keeps its own text while typing (a
+ * half-typed line isn't a valid pair yet) and saves on blur.
+ */
+function CyrLatinCard({
+  settings,
+  set,
+}: {
+  settings: Settings;
+  set: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
+}) {
+  const [text, setText] = useState(() => formatNamePairs(settings.cyrLatinNames));
+  useEffect(() => setText(formatNamePairs(settings.cyrLatinNames)), [settings.cyrLatinNames]);
+  return (
+    <Card>
+      <CardHeader
+        title="Cyrillic ⇄ Latin"
+        hint="For Russian and Ukrainian music: one Latin spelling per artist, plus a search alias in both scripts so typing either finds the track in Rekordbox"
+      />
+      <div className="divide-y">
+        <Row
+          label="Artists to Latin"
+          hint='Rewrite Cyrillic artist tags in Latin, using the official spelling when known ("Скриптонит" → "Scriptonite"), otherwise Russian or Ukrainian transliteration'
+        >
+          <Toggle checked={settings.cyrLatinConvertArtist} onChange={(v) => set("cyrLatinConvertArtist", v)} />
+        </Row>
+        <Row label="Titles to Latin" hint="Rewrite Cyrillic titles in Latin too (Russian or Ukrainian transliteration). The search alias still keeps the original Cyrillic title, so typing it finds the track">
+          <Toggle checked={settings.cyrLatinConvertTitle} onChange={(v) => set("cyrLatinConvertTitle", v)} />
+        </Row>
+        <Row
+          label="Search alias field"
+          hint='"Max Barskih / Макс Барских - Tumany / Туманы". Original Artist is searched by Rekordbox; Comment also by Serato and Traktor, but Rekordbox My Tag writes there'
+        >
+          <select
+            className={cn(selectClass, "w-44")}
+            value={settings.cyrLatinAliasField}
+            onChange={(e) => set("cyrLatinAliasField", e.target.value as Settings["cyrLatinAliasField"])}
+          >
+            {ALIAS_FIELDS.map((f) => (
+              <option key={f} value={f}>
+                {FIELD_LABELS[f] ?? f}
+              </option>
+            ))}
+            <option value="none">Don't write an alias</option>
+          </select>
+        </Row>
+        <div className="py-3">
+          <div className="mb-1 text-sm font-medium">Your official spellings</div>
+          <div className="mb-2 text-xs text-muted-foreground">
+            One per line, "Кириллица = Latin". Added to the {DEFAULT_NAME_PAIRS.length} built-in names and win over them.
+          </div>
+          <textarea
+            className={cn(inputClass, "h-32 w-full resize-y py-2 font-mono text-xs")}
+            value={text}
+            placeholder={"Бумбокс = Boombox\nМонатик = MONATIK"}
+            onChange={(e) => setText(e.target.value)}
+            onBlur={() => set("cyrLatinNames", parseNamePairs(text))}
+          />
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+/**
+ * Status + setup for the Codex CLI backend (codex_cli.rs): found / signed in,
+ * Install (npm i -g @openai/codex), Sign in (opens `codex login` in a
+ * terminal), and the model to use. Checked when the backend is picked.
+ */
+function CodexBackendPanel({
+  settings,
+  set,
+  notify,
+}: {
+  settings: Settings;
+  set: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
+  notify: Notify;
+}) {
+  const [info, setInfo] = useState<CodexCliInfo | null>(null);
+  const [busy, setBusy] = useState<"" | "check" | "install" | "login">("");
+  const check = async () => {
+    setBusy("check");
+    try {
+      setInfo(await invoke<CodexCliInfo>("codex_cli_info"));
+    } catch (e) {
+      notify(String(e), "error");
+    } finally {
+      setBusy("");
+    }
+  };
+  useEffect(() => {
+    void check();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const run = async (kind: "install" | "login") => {
+    setBusy(kind);
+    try {
+      await invoke(kind === "install" ? "install_codex_cli" : "open_codex_login");
+      if (kind === "install") {
+        notify("Codex CLI installed", "success");
+        setBusy("");
+        await check();
+      } else notify("Opened a terminal — sign in with ChatGPT there, then Re-check", "info");
+    } catch (e) {
+      notify(String(e), "error");
+    } finally {
+      setBusy("");
+    }
+  };
+  return (
+    <>
+      <p className="pb-2 text-xs text-muted-foreground">
+        AI Clean, Genre, playlists and the year check run through{" "}
+        <span className="font-mono">codex exec</span> in a read-only sandbox, on the ChatGPT plan this machine is
+        signed into. Same prompts and parsing as the other backends.
+      </p>
+      <div className="mb-2 space-y-2 rounded-lg border bg-secondary/20 p-3 text-xs">
+        {busy === "check" ? (
+          <span className="flex items-center gap-2 text-muted-foreground">
+            <Loader2 className="h-3 w-3 animate-spin" /> Checking the Codex CLI…
+          </span>
+        ) : !info ? (
+          <span className="text-muted-foreground">Not checked yet.</span>
+        ) : info.loggedIn ? (
+          <span className="flex items-center gap-2">
+            <Badge className="gap-1 bg-primary/15 text-primary">Ready</Badge>
+            <span className="min-w-0 truncate text-muted-foreground" title={info.path ?? ""}>
+              {info.version ?? "codex"} · {info.path}
+            </span>
+          </span>
+        ) : (
+          <div className="space-y-1">
+            <Badge className="gap-1 bg-destructive/15 text-destructive">
+              {!info.found
+                ? "Not found"
+                : info.errorKind === "offline"
+                  ? "Offline"
+                  : info.errorKind === "timeout"
+                    ? "No response"
+                    : info.errorKind === "not_logged_in"
+                      ? "Not signed in"
+                      : "Error"}
+            </Badge>
+            {info.error && <p className="text-muted-foreground">{info.error}</p>}
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" disabled={!!busy} onClick={() => void check()}>
+            Re-check
+          </Button>
+          {info && !info.found && (
+            <Button variant="outline" size="sm" disabled={!!busy} onClick={() => void run("install")}>
+              {busy === "install" ? <Loader2 className="animate-spin" /> : <Download />}
+              Install Codex CLI
+            </Button>
+          )}
+          {info?.found && !info.loggedIn && (
+            <Button variant="outline" size="sm" disabled={!!busy} onClick={() => void run("login")}>
+              Sign in with ChatGPT
+            </Button>
+          )}
+        </div>
+      </div>
+      <Row label="Codex model" hint="Leave empty for the CLI's default (e.g. gpt-5-codex)">
+        <input
+          className={cn(inputClass, "w-48 font-mono")}
+          value={settings.codexModel}
+          placeholder="(default)"
+          onChange={(e) => set("codexModel", e.target.value.trim())}
+        />
+      </Row>
     </>
   );
 }

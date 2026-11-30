@@ -22,9 +22,9 @@ export interface ChunkLimits {
   maxChars: number;
 }
 
-export function chunkLimitsFor(backend: "ollama" | "claude" | "manual"): ChunkLimits {
+export function chunkLimitsFor(backend: "ollama" | "claude" | "codex" | "manual"): ChunkLimits {
   if (backend === "ollama") return { maxLines: 40, maxChars: 3000 };
-  if (backend === "claude") return { maxLines: 150, maxChars: 12000 };
+  if (backend === "claude" || backend === "codex") return { maxLines: 150, maxChars: 12000 };
   return { maxLines: Infinity, maxChars: Infinity };
 }
 

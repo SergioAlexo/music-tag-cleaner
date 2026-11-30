@@ -3120,6 +3120,137 @@ CLI on a deliberately messy list; link search run through real yt-dlp. Page
 driven in a browser with Tauri mocked (swap / leave the page during a fetch,
 rename, drafts, copy). Not yet tried in the installed app.
 
+### 82. Cyrillic ⇄ Latin: Latin artists, both-scripts search alias, Latin file names — unreleased (planned v0.25.0)
+
+**Not released yet; not tried in the installed app.**
+
+**What/why.** The owner's library had the same Russian/Ukrainian artist tagged
+in both scripts ("Макс Барских" / "Max Barskih"), which split search and the
+artist list, and Cyrillic is awkward to type mid-set. On 2026-11-29 the owner's
+real library was fixed by hand-run scripts: 350 artist tags rewritten in Latin,
+735 tracks given a search alias. The owner confirmed in Rekordbox that searching
+either "tumany" or "барских" finds a track via Original Artist. This entry makes
+that a feature, plus a new rule: **Rename to Standard always writes Latin file
+names.**
+
+**How.**
+- `lib/cyrillicLatin.ts`: Russian (BGN-style) and Ukrainian (official 2010)
+  transliteration, language picked by letters only one alphabet has, then
+  the genre ("UA …"/"RU …"), then the Language tag. Input is NFC-normalized:
+  several of the owner's tags store й/ё decomposed. Includes a built-in list of
+  ~200 official spellings ("Скриптонит" → "Scriptonite"). The owner's
+  own entries (`settings.cyrLatinNames`) are appended and override it.
+- **Cyrillic ⇄ Latin** toolbar button (`tags.cyrLatin` in the registry, also a
+  custom-sequence step): a preview of Latin artists, optional Latin titles, and
+  the alias "Latin artist / Cyrillic artist - Latin title / Cyrillic title".
+  The alias is built from the tags as they were before conversion, so the
+  Cyrillic original is kept. An alias that would replace an unrelated value
+  starts unticked; its own earlier alias is refreshed. Refuses to write into
+  the field holding the searchable backup.
+- Alias field defaults to **Original Artist**: Rekordbox searches it.
+  Comment is avoided because Rekordbox My Tag writes there.
+- `buildRenameStem` transliterates before sanitizing, in both strict and
+  non-strict modes (this replaces item 41's "Cyrillic kept" file names). Tags
+  are not touched by a rename.
+- Settings v29: `cyrLatinNames`, `cyrLatinAliasField`, `cyrLatinConvertArtist`
+  (on), `cyrLatinConvertTitle` (on since v31 — the owner wants titles
+  converted too; v29 shipped it off); Settings → "Cyrillic ⇄ Latin" card.
+
+**Verification.** `npm run build` passes; 494 Vitest pass (new
+`cyrillicLatin.test.ts`). Rules match the scripts used on the real library.
+Not yet click-tested in the app.
+
+### 83. Owner batch: Unify IDs removed, one collection folder (flat), library year check, drag out to Rekordbox, Codex CLI backend — unreleased (planned v0.25.0)
+
+**Not released yet; not tried in the installed app.** Asked for 2026-11-29.
+
+- **Unify IDs removed** (owner: "useless"): toolbar button, `tags.unifyIds`
+  action, `UnifyDialog.tsx`. `scan_duplicates` stays (Duplicates page).
+  Saved toolbar orders lose the id through `normalizeToolbarOrder`.
+- **One collection folder.** "Move to collection" had its own
+  `collectionRoot` + folder pattern next to the Library folder. It now moves
+  into the **Library folder**, **flat**: the file keeps its name, no
+  Genre/Artist subfolders (`FLAT_PATTERN = "{filename}.{ext}"`, new
+  `{filename}` token, Rust `DEFAULT_PATTERN` flat too). Settings v30 drops
+  `collectionRoot`/`organizePattern`, keeping an old destination as the
+  Library folder when none was set. The Organize card shows the Library
+  folder read-only.
+- **Check Years (Library)** toolbar button / `library.checkYears`: the AI
+  (fields = year only) runs over every track in the library index, without
+  loading the collection. Only tracks whose year would change open in a new
+  tab. They are re-read from disk first, because the index can be stale and
+  writes must start from the real tags. Then a normal preview, apply, undo.
+  Not available on the manual backend. Stop AI works.
+- **Drag out to Rekordbox** from the YouTube import page: a grip handle per
+  matched row, and "Drag N matched out", which carries all matched files in
+  playlist order. It goes through `tauri-plugin-drag` (OS DoDragDrop /
+  NSDraggingSession), started on pointerdown. Never HTML5 drag: the webview's
+  own drag freezes the renderer (CLAUDE.md). The plugin's JS package isn't
+  installed (lockfile kept as is); `lib/osDrag.ts` invokes
+  `plugin:drag|start_drag` directly. Capability `drag:default`.
+- **Codex CLI backend** ("ChatGPT (Codex CLI)", `commands/codex_cli.rs`):
+  `codex exec --skip-git-repo-check --sandbox read-only --output-last-message
+  <file> -`. The prompt goes over stdin, from a throwaway working directory.
+  Finds `codex.exe`/`codex.cmd` (npm shim run via `cmd /C`) on PATH,
+  `%APPDATA%
+pm`, `~/.local/bin`. Probe, install (`npm i -g @openai/codex`),
+  sign-in (opens `codex login` in a terminal), model setting `codexModel`. Used
+  by AI Clean, the year check, playlists, "New button" and the YT list organizer.
+  Reuses claude_cli's timeout/tree-kill runner (`run_cli_with_timeout`). The
+  Codex CLI was not installed on the dev machine, so it is **untested against
+  the real binary**. The flags follow the documented `codex exec` interface.
+
+**Verification.** `npm run build`, 494 Vitest, 293 Rust tests pass (new
+organize flat-pattern test, Codex error classification). No click-testing yet.
+
+### 84. Playlists → Export to USB (CDJ/XDJ stick with cues, grids, artwork) — unreleased (planned v0.25.0)
+
+**Not released yet; not tried on a real player.** Owner asked for an rbxport-like
+export with playlists, hot cues, beat grids and artwork. rbxport (TRIODE) is a
+closed Store app, so nothing was taken from it.
+
+- **Writer:** `baken-export` 4.15 (MIT, github.com/M-Igashi/baken). It writes
+  `export.pdb`, OneLibrary `exportLibrary.db`, `PIONEER/USBANLZ`, artwork and
+  `Contents/`. It copies Rekordbox's own analysis (grid, waveforms) with the
+  path rewritten, and splices cues from its XML input. rbox was rejected as
+  GPL-3.0. baken needs rusqlite 0.43, so the app moved from 0.40; the only
+  break was `Statement::column_names()` now returning an iterator.
+- **`commands/usb_export.rs`** builds baken's `collection.xml` for just the
+  chosen playlists:
+  - **Track data and cues** come from `master.db` (`rekordbox_db::with_plain_db`,
+    read-only). `djmdCue.Kind` 1–3 = hot cue A–C, 5–9 = D–H, 0 = memory, 4
+    skipped. That was checked on the owner's library: kind counts 608/393/183, 1,
+    41/32/24/5/8. `OutMsec` > 0 means a loop.
+  - **Hot cue colours:** `ColorTableIndex` maps to the nearest of rekordbox's
+    16 menu colours (baken's table). The owner's library has in-between indexes
+    such as 8, 36 and 43.
+  - **TEMPO** comes from the track's own analysis file (`AnalysisDataPath` →
+    `PQTZ`): a point at the first beat and at every tempo change. baken only
+    reuses an analysis whose grid matches the first TEMPO.
+  - **Tracks not in Rekordbox, or never analysed,** get a generated grid and
+    waveform (option, no cues).
+  - **Prune** (delete unreferenced stick files) is refused unless the target is
+    a removable drive. **My Settings** are not written (`no_settings`), so the
+    player keeps its own.
+- **Commands:** `usb_export_preview` (plan only, writes nothing),
+  `usb_export_run` (progress via the `usb-export-progress` event),
+  `usb_export_cancel`.
+- **UI:** `UsbExportDialog.tsx`, opened from Playlists → "Export to USB…".
+  It shows the playlist tree with folder checkboxes (smart lists evaluated via
+  `tracksOfNode`), the USB drive list or a folder, and the options (artwork,
+  generate analysis, OneLibrary, prune). Check shows a summary with counts and
+  the reason for each left-out track, then Export runs with progress and a
+  Stop button.
+
+**Verification.** 4 unit tests (cue kinds, colours, PQTZ parse, the generated
+XML parsed back by baken). Ignored test `export_owner_playlist` exported the
+owner's real Rekordbox playlist "sho st patrick" into a folder. All 11 tracks
+reused Rekordbox's analysis, with 11 artwork rows, OneLibrary written and no
+failures. The independent `rekordbox-pdb` 0.1 parser read the `export.pdb` back
+(11 tracks with USBANLZ paths, folder → playlist tree, 11 entries). The dialog
+was rendered in a browser with Tauri mocked (tree, drive, Check summary). Not
+yet tried in Rekordbox's Devices view or on a CDJ.
+
 ## Roadmap — v1.0
 
 v0.6 through v0.9 are complete (items 1–37). Everything below is v1.0 —

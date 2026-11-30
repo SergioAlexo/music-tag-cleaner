@@ -3,6 +3,8 @@ import {
   Archive,
   Braces,
   Eraser,
+  Languages,
+  CalendarSearch,
   FileArchive,
   FilePlus2,
   FolderOpen,
@@ -18,7 +20,6 @@ import {
   RotateCw,
   SquarePen,
   StopCircle,
-  Link2,
   Repeat,
   Trash2,
   Type,
@@ -147,12 +148,15 @@ interface Props {
   onCapitalization: (mode: Capitalization) => void;
   onCharacterRules: () => void;
   onRemoveChars: () => void;
+  onCyrLatin: () => void;
+  /** AI year check over the whole library index (no loading needed). */
+  onLibraryYears: () => void;
+  libraryTrackCount: number;
   onGenerateIds: () => void;
   /** Previews writing Rekordbox BPM / key / rating into the selected files' tags. */
   onRekordboxToTags: () => void;
   /** Rekordbox BPM/key/rating by path, for the table's BPM, Key and Rating columns. */
   rekordbox: Record<string, RekordboxInfo>;
-  onUnifyIds: () => void;
   onConvert: () => void;
   /** Opens the Demucs stem-separation dialog for the selection. */
   onSeparateStems: () => void;
@@ -251,10 +255,12 @@ export function LibraryPage({
   onCapitalization,
   onCharacterRules,
   onRemoveChars,
+  onCyrLatin,
+  onLibraryYears,
+  libraryTrackCount,
   onGenerateIds,
   onRekordboxToTags,
   rekordbox,
-  onUnifyIds,
   onConvert,
   onSeparateStems,
   onConvertFile,
@@ -511,13 +517,25 @@ export function LibraryPage({
           fields={settings.aiCleanFields}
           fillEmptyOnly={settings.aiCleanFillEmptyOnly}
           backendSuffix={
-            settings.aiBackend === "manual" ? " (manual)" : settings.aiBackend === "claude" ? " (Claude)" : ""
+            settings.aiBackend === "manual" ? " (manual)" : settings.aiBackend === "claude" ? " (Claude)" : settings.aiBackend === "codex" ? " (Codex)" : ""
           }
           disabled={noSel}
           onRun={onAIClean}
           onSaveDefault={onSaveAiCleanFields}
         />
       )
+    ),
+    libraryYears: (
+      <Button
+        variant="secondary"
+        size="sm"
+        onClick={onLibraryYears}
+        disabled={busy || aiRunning || libraryTrackCount === 0}
+        title="Ask the AI for the original release year of every track in the library, without loading the collection. Only tracks whose year would change open in a new tab for review."
+      >
+        <CalendarSearch />
+        Check Years (Library)
+      </Button>
     ),
     capitalization: (
       <CapitalizationMenu
@@ -550,6 +568,18 @@ export function LibraryPage({
         Remove {settings.removeChars || "chars"}
       </Button>
     ),
+    cyrLatin: (
+      <Button
+        variant="secondary"
+        size="sm"
+        onClick={onCyrLatin}
+        disabled={noSel}
+        title="Cyrillic artists → Latin (official spellings first) and a both-scripts search alias, so typing either script finds the track. Options in Settings → Cyrillic ⇄ Latin"
+      >
+        <Languages />
+        Cyrillic ⇄ Latin
+      </Button>
+    ),
     clearFields: (
       <ClearFieldsMenu
         selected={settings.clearFields}
@@ -563,18 +593,6 @@ export function LibraryPage({
       <Button variant="secondary" size="sm" onClick={onGenerateIds} disabled={noSel}>
         <Hash />
         Generate IDs
-      </Button>
-    ),
-    unifyIds: (
-      <Button
-        variant="secondary"
-        size="sm"
-        onClick={onUnifyIds}
-        disabled={busy || filesApi.files.length < 2}
-        title="Find files that are the same recording (any format) and give them one shared Track ID so they group as one track"
-      >
-        <Link2 />
-        Unify IDs
       </Button>
     ),
     rekordboxToTags: (

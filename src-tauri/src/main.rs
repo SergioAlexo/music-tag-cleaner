@@ -138,6 +138,8 @@ fn main() {
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        // Real OS file drags out of the app (YouTube import → Rekordbox); see src/lib/osDrag.ts.
+        .plugin(tauri_plugin_drag::init())
         .on_window_event(|window, event| {
             // B4 "snapshot on exit": best effort, VACUUM INTO of a small file.
             if let tauri::WindowEvent::CloseRequested { .. } = event {
@@ -313,6 +315,15 @@ fn main() {
             commands::claude_cli::open_claude_login,
             commands::claude_cli::claude_clean_batch,
             commands::claude_cli::claude_generate_text,
+            commands::usb_export::usb_export_preview,
+            commands::usb_export::usb_export_run,
+            commands::usb_export::usb_export_cancel,
+            commands::codex_cli::codex_cli_info,
+            commands::codex_cli::install_codex_cli,
+            commands::codex_cli::open_codex_login,
+            commands::codex_cli::codex_clean_batch,
+            commands::codex_cli::codex_generate_text,
+            commands::codex_cli::codex_playlist_batch,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MusicTagCleaner");

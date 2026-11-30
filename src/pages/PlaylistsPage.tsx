@@ -1,4 +1,5 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { UsbExportDialog } from "../components/UsbExportDialog";
 import { invoke } from "@tauri-apps/api/core";
 import { confirm, open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import {
@@ -24,6 +25,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  Usb,
 } from "lucide-react";
 import type { Notify } from "../hooks/useFiles";
 import type { KeyNotation, Settings } from "../types";
@@ -121,6 +123,7 @@ type Dialog =
 
 export function PlaylistsPage({ notify, keyNotation, settings, savePatch, onLoadSession }: Props) {
   const [syncOpen, setSyncOpen] = useState(false);
+  const [usbOpen, setUsbOpen] = useState(false);
   const [source, setSource] = useState<DjSource>(() => (lsGet("playlists.source") as DjSource) || "mtc");
   const [snaps, setSnaps] = useState<Partial<Record<DjSource, DjSnapshot>>>({});
   const [loading, setLoading] = useState<DjSource | null>(null);
@@ -674,6 +677,15 @@ export function PlaylistsPage({ notify, keyNotation, settings, savePatch, onLoad
         <Button variant="outline" size="sm" onClick={() => void load(source)} disabled={loading === source}>
           {loading === source ? <Loader2 className="animate-spin" /> : <RefreshCw />} Reload
         </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setUsbOpen(true)}
+          disabled={!snap}
+          title="Put playlists on a USB stick for CDJs/XDJs, with Rekordbox's hot cues, beat grids and artwork"
+        >
+          <Usb /> Export to USB…
+        </Button>
         <Button variant="outline" size="sm" onClick={() => setSyncOpen(true)} title="Keep playlists and track data in step between Rekordbox and Mixxx">
           <ArrowLeftRight /> Sync Rekordbox ⇄ Mixxx…
         </Button>
@@ -965,6 +977,9 @@ export function PlaylistsPage({ notify, keyNotation, settings, savePatch, onLoad
         </Card>
       </div>
 
+      {usbOpen && snap && (
+        <UsbExportDialog snap={snap} initialId={selected[source]} notify={notify} onClose={() => setUsbOpen(false)} />
+      )}
       {syncOpen && <DjSyncDialog settings={settings} savePatch={savePatch} notify={notify} onClose={() => { setSyncOpen(false); void refreshStatus(); }} />}
       {dialog?.kind === "name" && (
         <NameDialog title={dialog.title} label={dialog.label} initial={dialog.initial} confirmLabel={dialog.confirmLabel} onSubmit={dialog.onSubmit} onCancel={() => setDialog(null)} />

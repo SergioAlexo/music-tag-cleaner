@@ -66,6 +66,19 @@ pub fn read_sync(db: &Path) -> Result<(DjSnapshot, Vec<SyncMeta>), String> {
     Ok((DjSnapshot { db_path: Some(db.to_string_lossy().into_owned()), ..snap }, meta))
 }
 
+/// Runs `f` on a read-only, decrypted copy of `db` (deleted afterwards). For
+/// readers outside this module, e.g. the USB export (`usb_export.rs`).
+pub(crate) fn with_plain_db<T>(db: &Path, f: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
+    let tmp = TempDb(temp_name());
+    decrypt_database(db, &tmp.0, REKORDBOX_PASSPHRASE).map_err(|e| {
+        format!("Couldn't read Rekordbox's library ({e}). If Rekordbox is open, close it and try again.")
+    })?;
+    let conn = Connection::open_with_flags(&tmp.0, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
+    let out = f(&conn);
+    drop(conn);
+    out
+}
+
 /// Rekordbox's eight track colours (`djmdContent.ColorID` 1-8, in the order its
 /// colour picker shows them) as the RGB values its rekordbox.xml format uses.
 /// `djmdColor` only carries the owner's *names* for them (e.g. "Banger"), not
@@ -223,6 +236,38 @@ pub(crate) fn read_from_plain(conn: &Connection) -> Result<DjSnapshot, String> {
 
 #[cfg(test)]
 mod tests {
+
+    /// Diagnostic against the owner's real library (read-only): how djmdCue
+    /// numbers hot cues, and where analysis files live. Run with
+    /// `cargo test probe_owner_cues -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn probe_owner_cues() {
+        let Some(db) = default_db_path() else { return };
+        let tmp = TempDb(temp_name());
+        decrypt_database(&db, &tmp.0, REKORDBOX_PASSPHRASE).unwrap();
+        let conn = Connection::open_with_flags(&tmp.0, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let cols: Vec<String> = conn.prepare("SELECT * FROM djmdCue LIMIT 1").unwrap().column_names().map(String::from).collect();
+        println!("djmdCue columns: {cols:?}");
+        let mut st = conn.prepare("SELECT Kind, COUNT(*) FROM djmdCue WHERE COALESCE(rb_local_deleted,0)=0 GROUP BY Kind").unwrap();
+        let kinds: Vec<(i64, i64)> = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(|r| r.unwrap()).collect();
+        println!("Kind counts: {kinds:?}");
+        let mut st = conn.prepare("SELECT c.Title, c.FolderPath, c.AnalysisDataPath, q.Kind, q.InMsec, q.OutMsec, q.Color, q.ColorTableIndex, q.Comment FROM djmdCue q JOIN djmdContent c ON c.ID = q.ContentID WHERE COALESCE(q.rb_local_deleted,0)=0 ORDER BY c.ID, q.InMsec LIMIT 12").unwrap();
+        let rows = st.query_map([], |r| {
+            Ok(format!("{:?} | {:?} | {:?} | kind={:?} in={:?} out={:?} color={:?} cti={:?} cmt={:?}",
+                r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?,
+                r.get::<_, Option<i64>>(3)?, r.get::<_, Option<i64>>(4)?, r.get::<_, Option<i64>>(5)?,
+                r.get::<_, Option<i64>>(6)?, r.get::<_, Option<i64>>(7)?, r.get::<_, Option<String>>(8)?))
+        }).unwrap();
+        for r in rows { println!("{}", r.unwrap()); }
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM djmdContent WHERE COALESCE(rb_local_deleted,0)=0 AND COALESCE(AnalysisDataPath,'')<>''", [], |r| r.get(0)).unwrap();
+        println!("tracks with AnalysisDataPath: {n}");
+        let mut st = conn.prepare("SELECT Kind>0, ColorTableIndex, Color, COUNT(*) FROM djmdCue WHERE COALESCE(rb_local_deleted,0)=0 GROUP BY 1,2,3 ORDER BY 1,4 DESC").unwrap();
+        for r in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, Option<i64>>(2)?, r.get::<_, i64>(3)?))).unwrap() {
+            let (h, cti, color, n) = r.unwrap();
+            println!("hot={h} cti={cti:?} color={color:?} n={n}");
+        }
+    }
     use super::*;
 
     /// Reads a COPY of the owner's real master.db (never the live file) when

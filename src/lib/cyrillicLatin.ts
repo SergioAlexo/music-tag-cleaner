@@ -1,0 +1,480 @@
+/**
+ * Cyrillic ⇄ Latin for a DJ library (Russian and Ukrainian music).
+ *
+ * The owner's library had the same artist tagged both ways ("Макс Барских" and
+ * "Max Barskih"), which split search results and the artist list. The fix
+ * that worked on their real library (see ROADMAP 82) is:
+ *
+ *  1. Artist tags become Latin, preferring the artist's OWN official Latin
+ *     spelling ("Скриптонит" → "Scriptonite", not the textbook "Skriptonit").
+ *     A standard transliteration only covers names that aren't in the list.
+ *  2. A search alias with both scripts — "Max Barskih / Макс Барских - Tumany
+ *     / Туманы" — goes into a field DJ software searches (Original Artist by
+ *     default: Rekordbox searches it, confirmed on the owner's setup; Comment
+ *     is left alone because Rekordbox's My Tag writes there). Typing either
+ *     script then finds the track with no keyboard-layout switch mid-set.
+ *
+ * Russian and Ukrainian transliterate differently (Г is G in Russian and H in
+ * Ukrainian, И is I vs Y), so each value is transliterated with its own
+ * language's rules: letters only one language has decide it, then the genre
+ * ("UA …"/"RU …", how the owner tags), then the Language tag; Russian otherwise.
+ * Ukrainian follows the official 2010 national system (word-initial Є/Ї/Й/Ю/Я
+ * become Ye/Yi/Y/Yu/Ya, "зг" → "zgh"); Russian a plain BGN-style scheme.
+ *
+ * No React or Tauri imports, so it is unit-testable.
+ */
+import type { PendingChange, TagData } from "../types";
+
+export interface NamePair {
+  cyrillic: string;
+  latin: string;
+}
+
+export type CyrLang = "ru" | "uk";
+
+const CYRILLIC = /\p{Script=Cyrillic}/u;
+const UK_ONLY = /[іїєґІЇЄҐ]/u;
+const RU_ONLY = /[ыэёъЫЭЁЪ]/u;
+
+export function hasCyrillic(value: string | undefined | null): boolean {
+  return !!value && CYRILLIC.test(value);
+}
+
+/**
+ * Which language's rules to use for `text`. `genre` and `language` are hints
+ * for text that only uses letters both alphabets share ("Мандри").
+ */
+export function detectCyrLang(text: string, genre?: string, language?: string): CyrLang {
+  if (UK_ONLY.test(text)) return "uk";
+  if (RU_ONLY.test(text)) return "ru";
+  const g = (genre ?? "").trim().toUpperCase();
+  if (/^(UA|UKR)\b/.test(g)) return "uk";
+  if (/^(RU|RUS)\b/.test(g)) return "ru";
+  const l = (language ?? "").trim().toLowerCase();
+  if (l === "ukr" || l === "uk") return "uk";
+  return "ru";
+}
+
+const RU: Record<string, string> = {
+  а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "yo", ж: "zh", з: "z", и: "i", й: "y", к: "k",
+  л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "kh", ц: "ts",
+  ч: "ch", ш: "sh", щ: "shch", ъ: "", ы: "y", ь: "", э: "e", ю: "yu", я: "ya",
+  // Ukrainian letters inside a "Russian" value (mixed tags) still need a spelling.
+  і: "i", ї: "yi", є: "ye", ґ: "g",
+};
+const UK: Record<string, string> = {
+  а: "a", б: "b", в: "v", г: "h", ґ: "g", д: "d", е: "e", є: "ie", ж: "zh", з: "z", и: "y", і: "i",
+  ї: "i", й: "i", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u",
+  ф: "f", х: "kh", ц: "ts", ч: "ch", ш: "sh", щ: "shch", ь: "", ю: "iu", я: "ia",
+  ы: "y", э: "e", ё: "io", ъ: "",
+};
+/** Ukrainian 2010 system: these letters are spelled differently at the start of a word. */
+const UK_INITIAL: Record<string, string> = { є: "ye", ї: "yi", й: "y", ю: "yu", я: "ya" };
+/** Ukrainian apostrophe (between letters) is not written in Latin: "пʼю" → "piu". */
+const APOSTROPHES = /[ʼ’'`]/;
+
+/**
+ * Transliterates the Cyrillic letters of `text`; everything else is kept.
+ * A capital stays a capital ("Щ" → "Shch", or "SHCH" inside an all-caps word).
+ */
+export function transliterate(text: string, lang: CyrLang): string {
+  const s = text.normalize("NFC");
+  const chars = [...s];
+  const table = lang === "uk" ? UK : RU;
+  let out = "";
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    const lo = ch.toLowerCase();
+    const prev = chars[i - 1] ?? "";
+    const next = chars[i + 1] ?? "";
+    if (APOSTROPHES.test(ch) && CYRILLIC.test(prev) && CYRILLIC.test(next)) continue;
+    let t: string | undefined;
+    if (lang === "uk" && lo in UK_INITIAL && !/\p{L}/u.test(prev)) t = UK_INITIAL[lo];
+    else if (lang === "uk" && lo === "г" && prev.toLowerCase() === "з") t = "gh";
+    else t = table[lo];
+    if (t === undefined) {
+      out += ch;
+      continue;
+    }
+    if (t && ch !== lo) {
+      // All-caps word ("НЛО", "ЩИТ") → all-caps Latin; otherwise first letter only.
+      const wordCaps = next !== "" && next !== next.toLowerCase();
+      t = wordCaps && t.length > 1 ? t.toUpperCase() : t[0].toUpperCase() + t.slice(1);
+    }
+    out += t;
+  }
+  return out.replace(/\s+/g, " ").trim();
+}
+
+/** Lookup key: same name regardless of case, Unicode form or spacing. */
+function key(name: string): string {
+  return name.normalize("NFC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
+}
+
+export interface NameMaps {
+  toLatin: Map<string, string>;
+  toCyrillic: Map<string, string>;
+}
+
+/**
+ * Builds the lookup maps. `pairs` later in the list win, so the owner's own
+ * entries (appended after the defaults) override a default spelling.
+ */
+export function buildNameMaps(pairs: NamePair[]): NameMaps {
+  const toLatin = new Map<string, string>();
+  const toCyrillic = new Map<string, string>();
+  for (const p of pairs) {
+    const c = p.cyrillic?.trim();
+    const l = p.latin?.trim();
+    if (!c || !l) continue;
+    toLatin.set(key(c), l);
+    toCyrillic.set(key(l), c);
+  }
+  return { toLatin, toCyrillic };
+}
+
+/** Default list + the owner's additions/overrides. */
+export function mergedNameMaps(own: NamePair[] | undefined): NameMaps {
+  return buildNameMaps([...DEFAULT_NAME_PAIRS, ...(own ?? [])]);
+}
+
+/** Latin spelling of an artist: the official name if known, else transliterated. */
+export function artistToLatin(artist: string, maps: NameMaps, genre?: string, language?: string): string {
+  const a = artist.normalize("NFC").trim();
+  if (!hasCyrillic(a)) return a;
+  return maps.toLatin.get(key(a)) ?? transliterate(a, detectCyrLang(a, genre, language));
+}
+
+/** Any text (title, album…) in Latin letters. */
+export function textToLatin(text: string, genre?: string, language?: string): string {
+  const t = text.normalize("NFC").trim();
+  return hasCyrillic(t) ? transliterate(t, detectCyrLang(t, genre, language)) : t;
+}
+
+const both = (latin: string, cyrillic: string | undefined) =>
+  !cyrillic || key(latin) === key(cyrillic) ? latin : `${latin} / ${cyrillic}`;
+
+/**
+ * "Latin artist / Cyrillic artist - Latin title / Cyrillic title", built from
+ * the tags as they are *before* any conversion (so the Cyrillic original is
+ * still known). Null when there is no Cyrillic either way to add — a Latin
+ * track by an artist with no known Cyrillic name gains nothing from it.
+ */
+export function buildSearchAlias(
+  artist: string | undefined,
+  title: string | undefined,
+  maps: NameMaps,
+  genre?: string,
+  language?: string,
+): string | null {
+  const a = (artist ?? "").normalize("NFC").trim();
+  const t = (title ?? "").normalize("NFC").trim();
+  let aPart: string;
+  let added = false;
+  if (hasCyrillic(a)) {
+    aPart = both(artistToLatin(a, maps, genre, language), a);
+    added = true;
+  } else {
+    const cyr = maps.toCyrillic.get(key(a));
+    aPart = both(a, cyr);
+    added = !!cyr && aPart !== a;
+  }
+  let tPart = t;
+  if (hasCyrillic(t)) {
+    tPart = both(textToLatin(t, genre, language), t);
+    added = true;
+  }
+  if (!added) return null;
+  return [aPart, tPart].filter(Boolean).join(" - ");
+}
+
+/** Fields the alias may go into (all searched by Rekordbox; Comment also by Serato/Traktor). */
+export const ALIAS_FIELDS = ["originalArtist", "album", "comment", "composer"] as const;
+export type AliasField = (typeof ALIAS_FIELDS)[number];
+
+export interface ScriptOptions {
+  /** Rewrite Cyrillic artist tags in Latin. */
+  convertArtist: boolean;
+  /** Rewrite Cyrillic titles in Latin too (on by default since settings v31, the owner's choice). */
+  convertTitle: boolean;
+  /** Field for the both-scripts search alias, or null for none. */
+  aliasField: AliasField | null;
+  maps: NameMaps;
+}
+
+/**
+ * Preview rows for the selected tracks. An alias that would replace a
+ * different, non-empty value starts unticked — that field may hold something
+ * the owner wants (a real original artist, a comment).
+ */
+export function buildScriptPreview(
+  paths: string[],
+  tags: Record<string, TagData>,
+  filenames: Record<string, string>,
+  o: ScriptOptions,
+): PendingChange[] {
+  const rows: PendingChange[] = [];
+  for (const path of paths) {
+    const t = tags[path];
+    if (!t) continue;
+    const filename = filenames[path] ?? path.split(/[\\/]/).pop() ?? path;
+    const row = (field: string, before: string, after: string, include: boolean, note?: string) =>
+      rows.push({
+        id: `${path}::script::${field}`,
+        path,
+        filename,
+        field,
+        before,
+        after,
+        include,
+        changed: true,
+        kind: "update",
+        ...(note ? { note } : {}),
+      });
+    const artist = t.artist ?? "";
+    const title = t.title ?? "";
+    if (o.aliasField) {
+      const alias = buildSearchAlias(artist, title, o.maps, t.genre, t.language);
+      const before = (t[o.aliasField] ?? "").trim();
+      if (alias && before !== alias) {
+        const replaces = before !== "" && !looksLikeAlias(before);
+        row(o.aliasField, t[o.aliasField] ?? "", alias, !replaces, replaces ? `search alias; replaces "${before}"` : "search alias");
+      }
+    }
+    if (o.convertArtist && hasCyrillic(artist)) {
+      const official = o.maps.toLatin.has(key(artist));
+      row("artist", artist, artistToLatin(artist, o.maps, t.genre, t.language), true, official ? "official spelling" : "transliterated");
+    }
+    if (o.convertTitle && hasCyrillic(title)) {
+      row("title", title, textToLatin(title, t.genre, t.language), true, "transliterated");
+    }
+  }
+  return rows;
+}
+
+/** A value this feature wrote before ("X / Х - Y / У"), safe to refresh. */
+function looksLikeAlias(value: string): boolean {
+  return / \/ /.test(value) && hasCyrillic(value) && /[A-Za-z]/.test(value);
+}
+
+/** "Кириллица = Latin" per line (the Settings text box). Blank and malformed lines are skipped. */
+export function parseNamePairs(text: string): NamePair[] {
+  const out: NamePair[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const i = line.indexOf("=");
+    if (i < 0) continue;
+    const a = line.slice(0, i).trim();
+    const b = line.slice(i + 1).trim();
+    if (!a || !b) continue;
+    // Either order works: whichever side has Cyrillic is the Cyrillic name.
+    if (hasCyrillic(a) && !hasCyrillic(b)) out.push({ cyrillic: a, latin: b });
+    else if (hasCyrillic(b) && !hasCyrillic(a)) out.push({ cyrillic: b, latin: a });
+  }
+  return out;
+}
+
+export function formatNamePairs(pairs: NamePair[]): string {
+  return pairs.map((p) => `${p.cyrillic} = ${p.latin}`).join("\n");
+}
+
+export function normalizeNamePairs(raw: unknown): NamePair[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (p): p is NamePair =>
+      !!p && typeof p === "object" && typeof (p as NamePair).cyrillic === "string" && typeof (p as NamePair).latin === "string",
+  );
+}
+
+/**
+ * Official Latin spellings, collected from the owner's library (2026-11-29).
+ * "Cyrillic|Latin". Where an artist has several Latin tags in the wild, the
+ * one listed LAST for a Cyrillic name is what conversion writes, and every
+ * Latin spelling listed maps back to the Cyrillic one for the alias.
+ */
+const DEFAULT_PAIRS_TEXT = `
+Макс Корж|Max Korzh
+Элджей|Eldzhey
+Пошлая Молли|Poshlaya Molly
+Время И Стекло|Vremya I Steklo
+Скрябін|Skryabin
+Иван Дорн|Ivan Dorn
+Егор Крид|Egor Kreed
+Потап И Настя|Potap & Nastya
+Тік|TIK
+Кажанна|Kazhanna
+Степан Гіга|Stepan Giga
+Дети Rave|Deti Rave
+Клава Кока|Klava Koka
+Скриптонит|Scriptonite
+Дискотека Авария|Diskoteka Avariya
+Андрей Губин|Andrey Gubin
+Грибы|Griby
+Тима Белорусских|Tima Belorusskih
+Нурминский|Nurminsky
+Руки Вверх|Ruki Vverh
+Оля Полякова|Olya Polyakova
+Океан Ельзи|Okean Elzy
+Воплі Відоплясова|Vopli Vidopliassova
+Бумбокс|Bumbox
+Мандри|Mandry
+Тіна Кароль|Tina Karol
+Злата Огневич|Zlata Ognevich
+Звери|Zveri
+Леша Свик|Lesha Svik
+Филипп Киркоров|Filipp Kirkorov
+Артур Пирожков|Arthur Pirozhkov
+Артем Пивоваров|Artem Pivovarov
+Макс Барских|Max Barskih
+Лсп|LSP
+ЛСП|lsp
+ЛСП|LSP
+Алла Пугачёва|Alla Pugacheva
+Виа Гра|VIA Gra
+Ган Вест|Ganvest
+Ганвест|Ganvest
+Иванушки International|Ivanushki International
+Ленинград|Leningrad
+Ласковый Май|Laskovy May
+Король И Шут|Korol I Shut
+Монеточка|Monetochka
+Мукка|Mukka
+Мэйби Бэйби|Maybe Baby
+Мальбэк|Malbec
+Хаски|Husky
+Тайпан|Taipan
+Скай|Skai
+Руслана|Ruslana
+София Ротару|Sofia Rotaru
+Потап|Potap
+Фабрика|Fabrika
+Чаян Фамали|Chayan Famali
+Дима Билан|Dima Bilan
+Жанна Фриске|Zhanna Friske
+Кристина Орбакайте|Kristina Orbakaite
+Юрий Шатунов|Yuri Shatunov
+Сати Казанова|Sati Kazanova
+Мари Краймбрери|Mari Kraimbrery
+Даня Милохин|Danya Milokhin
+Мс Хованский|MC Khovansky
+Михей И Джуманджи|Mikhey & Dzhumandzhi
+Мэвл|Mavl
+Эндшпиль|Endshpil
+Винтаж|Vintage
+Аигел|AIGEL
+Джаро N Ханза|Dzharo & Khanza
+Джаро|Dzharo
+Группа "Градусы"|Gradusy
+Серёга|Seryoga
+Стас Михайлов|Stas Mikhaylov
+Бьянка|Bianka
+Олександр Пономарьов|Oleksandr Ponomariov
+Віктор Павлік|Viktor Pavlik
+Нікіта Кісельов|Nikita Kiselov
+Тоня Матвієнко|Tonya Matvienko
+Христина Соловій|Khrystyna Soloviy
+Оля Цибульська|Olya Tsibulska
+Наталія Могилевська|Natalia Mogilevska
+Наталія Валевська|Natalia Valevska
+Ліл Чіпсік|Lil Chipsik
+Міша Правильний|Misha Pravylnyi
+Анна Трінчер|Anna Trincher
+Андрій Хливнюк|Andriy Khlyvnyuk
+Гурт Vip|VIP
+Гурт Будьмо|Budmo
+Гурт Зоряна Ніч|Zoriana Nich
+Гурт Козятинські Козаки|Koziatynski Kozaky
+Гурт Селиські Гудаки|Selyski Hudaky
+Размер Проджект|Razmer Project
+Шугар|Shugar
+Мы|MY
+Miyagi N Эндшпиль|Miyagi & Endshpil
+Fiїnka|Fiinka
+100Лиця|100lytsia
+100лиця|100lytsia
+Анжелика Варум|Angelika Varum
+Ани Лорак|Ani Lorak
+Банд’эрос|Banderos
+Банд'эрос|Banderos
+Евгений Холмский|Evgeniy Kholmskiy
+Игорёк|Igorek
+Лариса Черникова|Larisa Chernikova
+Николай С|Nikolay S
+Света|Sveta
+Татьяна Буланова|Tatiana Bulanova
+Алексеев|Alekseev
+Алёна Омаргалиева|Alena Omargalieva
+Альона Альона|Alyona Alyona
+Анка|Anka
+Анна Асти|Anna Asti
+Артик & Асти|Artik N Asti
+Артик & Асти|Artik & Asti
+Биттуев|Bittuev
+Дан Балан|Dan Balan
+Деркач Володимир|Derkach Volodymyr
+Дорофєєва|Dorofeeva
+Древо|Drevo
+Дубки|Dubky
+Дзідзьо|Dzidzio
+Эстрадарада|Estradarada
+Фейс|Face
+Федук|Feduk
+Гайтана|Gaitana
+Галибри|Galibri
+Галибри & Мавик|Galibri N Mavik
+Голубенко|Golubenko
+Хаммали|Hammali
+Хаммали & Наваи|Hammali N Navai
+Іван Люлєнов|Ivan Liulenov
+Іван Наві|Ivan Navi
+Джах Халиб|Jah Khalib
+Калуш|Kalush
+Калуш Оркестра|Kalush Orchestra
+Казка|Kazka
+Клавдія Петрівна|Klavdia Petrivna
+Лама|Lama
+Лида|Lida
+Лобода|Loboda
+Лотоцький|Lototskiy
+Мамаріка|Mamarika
+Маркул|Markul
+Миа Бойка|Mia Boyka
+Монатик|Monatik
+Моргенштерн|Morgenshtern
+Мистер Кредо|Mr Credo
+Натан|Natan
+Нилетто|Niletto
+Настя Каменских|Nk
+НЛО|Nlo
+Нюша|Nyusha
+Парфенюк|Parfeniuk
+Пацики з Франика|Patsyki Z Franeka
+Фараон|Pharaoh
+Рауф & Фаик|Rauf N Faik
+Рефлекс|Reflex
+Серебро|Serebro
+Скидан|Skydan
+Танир & Тёмча|Tanir N Tyomcha
+Тарабарова|Tarabarova
+Тату|Tatu
+Таянна|Tayanna
+Вєрка Сердючка|Verka Serduchka
+Володимир Сохта|Volodymyr Sokhta
+Захарченко|Zakharchenko
+Матранг|Matrang
+Кизару|Kizaru
+Яникс|Yanix
+Т-Фест|T-Fest
+Меловін|Melovin
+Велбой|Wellboy
+Джеррі Хейл|Jerry Heil
+Многознаал|Mnogoznaal
+Мияги & Эндшпиль|Miyagi & Endshpil
+Диджей Смэш|Dj Smash
+ГСПД|Gspd
+`;
+
+export const DEFAULT_NAME_PAIRS: NamePair[] = DEFAULT_PAIRS_TEXT.trim()
+  .split("\n")
+  .map((l) => l.split("|"))
+  .filter((p) => p.length === 2)
+  .map(([cyrillic, latin]) => ({ cyrillic: cyrillic.trim(), latin: latin.trim() }));

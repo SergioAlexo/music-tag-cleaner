@@ -35,6 +35,13 @@ function rawField(tags: TagData, ...names: string[]): string | undefined {
 }
 
 /** Tag values the backend needs to render the pattern for one track. */
+/**
+ * Move to collection is flat: files go straight into the Library folder under
+ * their current names (run Rename to Standard first for tidy names). The
+ * Library folder is the one collection folder; there is no separate setting.
+ */
+export const FLAT_PATTERN = "{filename}.{ext}";
+
 export function toOrganizeItem(path: string, t: TagData | undefined) {
   return {
     path,
@@ -82,8 +89,8 @@ export function OrganizeDialog({ paths, settings, readTags, onClose, onMoved, no
         const items = paths.map((p) => toOrganizeItem(p, tags[p]));
         const res = await invoke<PlanEntry[]>("organize_preview", {
           items,
-          root: settings.collectionRoot,
-          pattern: settings.organizePattern,
+          root: settings.libraryFolder,
+          pattern: FLAT_PATTERN,
         });
         if (!cancelled) setPlan(res);
       } catch (e) {
@@ -141,7 +148,7 @@ export function OrganizeDialog({ paths, settings, readTags, onClose, onMoved, no
             <div>
               <h2 className="text-sm font-semibold">Move to collection</h2>
               <p className="font-mono text-xs text-muted-foreground">
-                {settings.collectionRoot || "(no collection folder set)"} / {settings.organizePattern}
+                {settings.libraryFolder || "(no Library folder set)"} (flat, file names kept)
               </p>
             </div>
             <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close">

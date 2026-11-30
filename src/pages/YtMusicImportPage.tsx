@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { dragHandleDown } from "../lib/osDrag";
 import { invoke } from "@tauri-apps/api/core";
 import type { Notify } from "../hooks/useFiles";
 import { listen } from "@tauri-apps/api/event";
@@ -17,6 +18,7 @@ import {
   FileJson,
   FileUp,
   Link2,
+  GripVertical,
   ListMusic,
   Loader2,
   Plus,
@@ -1708,6 +1710,20 @@ export function YtMusicImportPage({
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={matchedList.length === 0}
+                  style={{ WebkitUserDrag: "none" } as React.CSSProperties}
+                  onPointerDown={dragHandleDown(
+                    () => matchedList.map((x) => x.path).filter((p): p is string => !!p),
+                    (e) => notify(`Drag failed: ${String(e)}`, "error"),
+                  )}
+                  title="Press and drag: carries every matched file, in playlist order, into a Rekordbox playlist (or any folder or app)"
+                >
+                  <GripVertical />
+                  Drag {matchedList.length} matched out
+                </Button>
+                <Button
                   variant="secondary"
                   size="sm"
                   onClick={rematch}
@@ -1962,6 +1978,17 @@ export function YtMusicImportPage({
                           </span>
                         ) : displayPath && lib ? (
                           <>
+                            <span
+                              className="shrink-0 cursor-grab text-muted-foreground hover:text-foreground"
+                              style={{ WebkitUserDrag: "none" } as React.CSSProperties}
+                              onPointerDown={dragHandleDown(
+                                () => [displayPath],
+                                (e) => notify(`Drag failed: ${String(e)}`, "error"),
+                              )}
+                              title="Drag this file into Rekordbox (or any folder or app)"
+                            >
+                              <GripVertical className="h-4 w-4" />
+                            </span>
                             <AudioPreview
                               path={displayPath}
                               durationSecs={fileByPath[displayPath]?.durationSecs}

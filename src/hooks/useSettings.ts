@@ -7,12 +7,14 @@ import { DEFAULT_AI_CLEAN_FIELDS, DEFAULT_STEM_OPTIONS, normalizeAiCleanFields }
 import { DEFAULT_SYNC_SETTINGS } from "../lib/djSync";
 import { DEFAULT_LYRICS_OUTPUT, normalizeOutputSettings } from "../lib/lyricsOutput";
 import { DEFAULT_FLAG_EXTRA_CHARS, DEFAULT_REPLACEMENTS } from "../lib/standardize";
+import { ALIAS_FIELDS, normalizeNamePairs } from "../lib/cyrillicLatin";
 
 // 22 is reserved for C1 (playlists), 25 for F2; gaps are fine.
-export const CURRENT_SETTINGS_VERSION = 28;
+export const CURRENT_SETTINGS_VERSION = 31;
 
 export const DEFAULT_SETTINGS: Settings = {
   aiBackend: "ollama",
+  codexModel: "",
   claudeTasks: {
     clean: { model: "sonnet", effort: "low" },
     playlist: { model: "sonnet", effort: "medium" },
@@ -31,8 +33,6 @@ export const DEFAULT_SETTINGS: Settings = {
   djApp: { primary: "other", secondary: "other" },
   lastFolder: "",
   libraryFolder: "",
-  collectionRoot: "",
-  organizePattern: "{genre}/{artist} - {title}.{ext}",
   autoMoveOnSave: false,
   snapshotFolder: "",
   snapshotOnExit: false,
@@ -80,6 +80,10 @@ export const DEFAULT_SETTINGS: Settings = {
   strictFilenames: true,
   clearFields: ["album"],
   transliterateScripts: [],
+  cyrLatinNames: [],
+  cyrLatinAliasField: "originalArtist",
+  cyrLatinConvertArtist: true,
+  cyrLatinConvertTitle: true,
   settingsVersion: CURRENT_SETTINGS_VERSION,
   shortcuts: {},
   usage: { totalPromptTokens: 0, totalCompletionTokens: 0, totalCalls: 0, songsProcessed: 0 },
@@ -146,6 +150,10 @@ export function mergeWithDefaults(saved: Partial<Settings>): Settings {
   merged.toolbarHidden = Array.isArray(saved.toolbarHidden)
     ? saved.toolbarHidden.filter((k): k is string => typeof k === "string")
     : [];
+  merged.cyrLatinNames = normalizeNamePairs(saved.cyrLatinNames);
+  if (merged.cyrLatinAliasField !== "none" && !(ALIAS_FIELDS as readonly string[]).includes(merged.cyrLatinAliasField)) {
+    merged.cyrLatinAliasField = "originalArtist";
+  }
   return merged;
 }
 
@@ -201,7 +209,8 @@ export function migrate(s: Settings, savedVersion: number): Settings {
     savedVersion < 3 &&
     next.aiBackend !== "ollama" &&
     next.aiBackend !== "manual" &&
-    next.aiBackend !== "claude"
+    next.aiBackend !== "claude" &&
+    next.aiBackend !== "codex"
   ) {
     next.aiBackend = "ollama";
   }
@@ -295,6 +304,23 @@ export function migrate(s: Settings, savedVersion: number): Settings {
   // default field set is exactly what AI Clean did before the picker existed.
   // v28: toolbarOrder / toolbarHidden / customFeatures (customizable toolbar).
   // Filled in by mergeWithDefaults; the default order is the old fixed toolbar.
+  // v29: cyrLatinNames / cyrLatinAliasField / cyrLatinConvertArtist /
+  // cyrLatinConvertTitle (Cyrillic ⇄ Latin). Filled in by mergeWithDefaults;
+  // the toolbar button is appended by normalizeToolbarOrder.
+  if (savedVersion < 30) {
+    // v30: one collection folder. "Move to collection" used its own
+    // `collectionRoot` (and a folder pattern); it now moves flat into the
+    // Library folder. Keep an owner's old destination if no Library is set.
+    const old = next as Settings & { collectionRoot?: string; organizePattern?: string };
+    if (!old.libraryFolder && old.collectionRoot) old.libraryFolder = old.collectionRoot;
+    delete old.collectionRoot;
+    delete old.organizePattern;
+  }
+  if (savedVersion < 31) {
+    // v31: the owner wants Cyrillic ⇄ Latin to convert titles too, not only
+    // artists (it shipped with titles off by default in v29).
+    next.cyrLatinConvertTitle = true;
+  }
   next.settingsVersion = CURRENT_SETTINGS_VERSION;
   return next;
 }

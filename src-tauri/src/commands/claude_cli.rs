@@ -369,6 +369,17 @@ fn run_with_timeout(
     Ok(Output { status, stdout: grab(out_rx), stderr: grab(err_rx) })
 }
 
+/// `run_with_timeout` for the other CLI backend (Codex, `codex_cli.rs`), which
+/// needs the same deadline, pipe draining and process-tree kill. `Err` is
+/// `(timed_out, message)`.
+pub(crate) fn run_cli_with_timeout(
+    cmd: Command,
+    limit: Duration,
+    input: Option<String>,
+) -> Result<Output, (bool, String)> {
+    run_with_timeout(cmd, limit, input).map_err(|e| (e.kind == ErrorKind::Timeout, e.message))
+}
+
 /// Turns the CLI's JSON envelope into the answer text or a classified error.
 /// Pure so the message mapping can be tested without spawning the binary.
 fn interpret_envelope(envelope: &Value) -> Result<String, CliError> {

@@ -220,7 +220,14 @@ export function useAI() {
       let results: CleanedTrack[];
       try {
         results =
-          settings.aiBackend === "claude"
+          settings.aiBackend === "codex"
+            ? await invoke<CleanedTrack[]>("codex_clean_batch", {
+                tracks: batch,
+                transliterateScripts: settings.transliterateScripts,
+                fields: asked,
+                model: settings.codexModel || null,
+              })
+            : settings.aiBackend === "claude"
             ? await invoke<CleanedTrack[]>("claude_clean_batch", {
                 tracks: batch,
                 transliterateScripts: settings.transliterateScripts,
@@ -273,6 +280,10 @@ export function useAI() {
         model: settings.claudeTasks.clean.model || null,
         effort: settings.claudeTasks.clean.effort || null,
       });
+    }
+    if (settings.aiBackend === "codex") {
+      if (!navigator.onLine) throw new Error("No internet connection — the Codex CLI needs to reach OpenAI.");
+      return invoke<string>("codex_generate_text", { prompt, model: settings.codexModel || null });
     }
     if (settings.aiBackend === "ollama") {
       return invoke<string>("ai_generate_text", { url: settings.ollamaUrl, model, prompt });

@@ -22,7 +22,6 @@ interface SnapshotInfo {
 
 type Notify = (message: string, kind?: "success" | "error" | "info") => void;
 
-const TOKENS = "{genre} {album} {albumartist} {artist} {title} {year} {bpm} {key} {trackid} {ext}";
 
 /**
  * Settings for "Move to collection" and the relocatable library file /
@@ -138,41 +137,23 @@ export function OrganizeSettingsCard({
         hint="Move tracks into a tidy collection folder, and keep the library index somewhere you can back up"
       />
       <div className="px-5 py-2">
-        <Row label="Collection folder" hint="Destination for Move to collection">
-          <div className="flex w-[26rem] max-w-full gap-2">
-            <input
-              className={inputClass}
-              value={settings.collectionRoot}
-              placeholder="(not set)"
-              onChange={(e) => onUpdate((p) => ({ ...p, collectionRoot: e.target.value }))}
-            />
-            <Button
-              variant="outline"
-              onClick={async () => {
-                const f = await pickFolder("Choose your collection folder");
-                if (f) onUpdate((p) => ({ ...p, collectionRoot: f }));
-              }}
-            >
-              Browse
-            </Button>
-          </div>
-        </Row>
-        <Row label="Folder and file pattern" hint={`Tokens: ${TOKENS}`}>
-          <input
-            className={`${inputClass} w-[26rem] font-mono`}
-            value={settings.organizePattern}
-            onChange={(e) => onUpdate((p) => ({ ...p, organizePattern: e.target.value }))}
-          />
+        <Row
+          label="Collection folder"
+          hint="Move to collection puts files straight into your Library folder (no subfolders, file names kept). Change it under Library above."
+        >
+          <span className="max-w-[26rem] truncate font-mono text-xs" title={settings.libraryFolder}>
+            {settings.libraryFolder || "(choose a Library folder first)"}
+          </span>
         </Row>
         <Row
           label="Move automatically after saving tags"
-          hint="Saved files outside the collection folder are moved into it (breaks Rekordbox paths; use Relocate)"
+          hint="Saved files outside the Library folder are moved into it (breaks Rekordbox paths; use Relocate)"
         >
           <input
             type="checkbox"
             className="accent-[var(--primary)]"
             checked={settings.autoMoveOnSave}
-            disabled={!settings.collectionRoot}
+            disabled={!settings.libraryFolder}
             onChange={(e) => onUpdate((p) => ({ ...p, autoMoveOnSave: e.target.checked }))}
           />
         </Row>

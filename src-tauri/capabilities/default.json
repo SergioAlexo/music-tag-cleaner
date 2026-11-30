@@ -1,7 +1,9 @@
 {
   "identifier": "default",
   "description": "Default permissions for the main window",
-  "windows": ["main"],
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:default",
     "dialog:default",
@@ -9,6 +11,7 @@
     "opener:allow-open-path",
     "store:default",
     "updater:default",
-    "process:allow-restart"
+    "process:allow-restart",
+    "drag:default"
   ]
 }

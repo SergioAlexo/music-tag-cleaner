@@ -32,7 +32,7 @@ export function OrganizeListDialog({
   onUse,
   onClose,
 }: {
-  backend: "ollama" | "claude" | "manual";
+  backend: "ollama" | "claude" | "codex" | "manual";
   source: string;
   generate: (prompt: string) => Promise<string>;
   /** Whether "Use & Fetch" can run (yt-dlp is there and nothing is fetching). */

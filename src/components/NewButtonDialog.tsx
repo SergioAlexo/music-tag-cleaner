@@ -18,7 +18,7 @@ export function NewButtonDialog({
   onGenerated,
   onClose,
 }: {
-  backend: "ollama" | "claude" | "manual";
+  backend: "ollama" | "claude" | "codex" | "manual";
   actionIds: string[];
   generate: (prompt: string) => Promise<string>;
   onGenerated: (manifestText: string, code: string | null) => Promise<string | null>;

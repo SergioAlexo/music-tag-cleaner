@@ -2,6 +2,7 @@ import type { CustomFeature } from "./lib/toolbarLayout";
 import type { SyncSettings } from "./lib/djSync";
 import type { LyricsOutputSettings } from "./lib/lyricsOutput";
 import type { GenreClickChoice } from "./lib/sessionTabs";
+import type { AliasField, NamePair } from "./lib/cyrillicLatin";
 
 export interface AudioFile {
   path: string;
@@ -145,7 +146,7 @@ export interface DuplicateGroup {
 
 /**
  * A set of loaded files that are the same recording — grouped by a shared
- * Track ID (assigned by "Generate IDs", "Unify Track IDs", or carried over by
+ * Track ID (assigned by "Generate IDs", or carried over by
  * Convert). Used by the library sidebar's "Tracks" mode.
  */
 export interface TrackGroup {
@@ -251,9 +252,12 @@ export interface Settings {
    * "ollama" runs the local model; "claude" drives the Claude Code CLI that
    * is already installed and signed in on this machine (no API key, no
    * separate bill); "manual" hands you the prompt to paste into any AI and
-   * takes its answer back by paste.
+   * takes its answer back by paste; "codex" drives the OpenAI Codex CLI
+   * signed into a ChatGPT account (`codex exec`, see codex_cli.rs).
    */
-  aiBackend: "ollama" | "manual" | "claude";
+  aiBackend: "ollama" | "manual" | "claude" | "codex";
+  /** Codex CLI model ("" = the CLI's default). */
+  codexModel: string;
   /** Per-task Claude CLI model + effort. Empty model/effort omits the
    * corresponding flag, which means "whatever the CLI defaults to". */
   claudeTasks: {
@@ -287,11 +291,7 @@ export interface Settings {
    * last opened to work on), which may or may not be inside it.
    */
   libraryFolder: string;
-  /** B4: destination folder for "Move to collection" (empty = feature unconfigured). */
-  collectionRoot: string;
-  /** B4: tokens {genre} {album} {albumartist} {artist} {title} {year} {bpm} {key} {trackid} {ext}. */
-  organizePattern: string;
-  /** B4: after a tag write, move saved files that sit outside collectionRoot into it. */
+  /** B4: after a tag write, move saved files that sit outside the Library folder into it (flat). */
   autoMoveOnSave: boolean;
   /** B4: folder for library snapshots (sqlite + library.json). The live db path lives in the backend. */
   snapshotFolder: string;
@@ -362,6 +362,18 @@ export interface Settings {
    * romanize to Latin letters instead of preserving as-is.
    */
   transliterateScripts: string[];
+  /**
+   * "Cyrillic ⇄ Latin" (lib/cyrillicLatin.ts): the owner's own official-name
+   * entries, added to and overriding the built-in list. Also used by Rename
+   * to Standard, which always writes file names in Latin.
+   */
+  cyrLatinNames: NamePair[];
+  /** Field the both-scripts search alias goes into; "none" = don't write one. */
+  cyrLatinAliasField: AliasField | "none";
+  /** Rewrite Cyrillic artist tags in Latin. */
+  cyrLatinConvertArtist: boolean;
+  /** Rewrite Cyrillic titles in Latin too. */
+  cyrLatinConvertTitle: boolean;
   /** Bumped when defaults change so saved settings can be migrated. */
   settingsVersion: number;
   /** Custom key-combo overrides, keyed by shortcut action id (see lib/shortcuts.ts). */
@@ -450,7 +462,8 @@ export type PreviewMode =
   | "history"
   | "trackIdMigration"
   | "rekordboxSync"
-  | "language";
+  | "language"
+  | "script";
 
 export type LyricsStorage = "sidecar" | "embedded" | "both";
 
@@ -914,6 +927,9 @@ export interface ClaudeCliInfo {
   /** Why `error` happened, so "offline" isn't reported as "not signed in". */
   errorKind?: "offline" | "timeout" | "not_logged_in" | "other" | null;
 }
+
+/** Matches `CodexCliInfo` in `src-tauri/src/commands/codex_cli.rs` (same shape as the Claude probe). */
+export type CodexCliInfo = ClaudeCliInfo;
 
 export function basename(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;

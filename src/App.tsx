@@ -13,7 +13,6 @@ import { Sidebar, type Page } from "./components/Sidebar";
 import StatusBar from "./components/StatusBar";
 import type { ManualResults } from "./components/ManualAIDialog";
 import type { ConvertOptions } from "./components/ConvertDialog";
-import type { UnifyGroup } from "./components/UnifyDialog";
 import { Button, Card, cn } from "./components/ui";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { buildCleanRows, modelFields, useAI, type CleanOptions } from "./hooks/useAI";
@@ -28,7 +27,7 @@ import { useLibraryIndex, mergeWithSession } from "./hooks/useLibraryIndex";
 import { useRekordboxLookup, withRekordbox } from "./hooks/useRekordbox";
 import { buildRekordboxSyncPreview } from "./lib/rekordboxSync";
 import { useTags, writtenOnly } from "./hooks/useTags";
-import { OrganizeDialog, toOrganizeItem } from "./components/OrganizeDialog";
+import { FLAT_PATTERN, OrganizeDialog, toOrganizeItem } from "./components/OrganizeDialog";
 import { LibraryPage } from "./pages/LibraryPage";
 import { ALL_COLUMNS } from "./components/TrackTable";
 import { usePlugins } from "./plugins/usePlugins";
@@ -37,6 +36,7 @@ import { useActionBridge } from "./hooks/useActionBridge";
 import { useGenreLoad } from "./hooks/useGenreLoad";
 import { describeRefresh, refreshChangedAnything } from "./lib/libraryRefresh";
 import { buildLanguagePreview, normalizeLanguageCode, type LangSuggestion } from "./lib/language";
+import { buildScriptPreview, mergedNameMaps } from "./lib/cyrillicLatin";
 import { describeLyricsTally, tallyLyrics, type LyricsResult } from "./lib/lyrics";
 import { LyricsPanel } from "./components/LyricsPanel";
 import { FACETS, libraryAlbumNames, matchesFacet, type Facet, type FacetPick } from "./lib/facets";
@@ -46,7 +46,6 @@ import {
   applyReplacements,
   buildRenameStem,
   buildTrackIdMigrationPreview,
-  formatTrackId,
   isUid,
   removeCharsFrom,
 } from "./lib/standardize";
@@ -64,9 +63,9 @@ import {
   type AudioFile,
   type Capitalization,
   type ClaudeCliInfo,
+  type CodexCliInfo,
   type ConvertOutcome,
   type DemucsInfo,
-  type DuplicateGroup,
   type FfmpegInfo,
   type PendingChange,
   type PreviewMode,
@@ -117,9 +116,6 @@ const StemsDialog = lazy(() =>
 const PresetsDialog = lazy(() =>
   import("./components/PresetsDialog").then((m) => ({ default: m.PresetsDialog })),
 );
-const UnifyDialog = lazy(() =>
-  import("./components/UnifyDialog").then((m) => ({ default: m.UnifyDialog })),
-);
 
 function prefetchSecondaryChunks() {
   void import("./pages/SettingsPage");
@@ -130,7 +126,6 @@ function prefetchSecondaryChunks() {
   void import("./components/ManualAIDialog");
   void import("./components/ConvertDialog");
   void import("./components/StemsDialog");
-  void import("./components/UnifyDialog");
 }
 
 interface Toast {
@@ -518,10 +513,6 @@ export default function App() {
   const [demucsInfo, setDemucsInfo] = useState<DemucsInfo | null>(null);
   /** A right-clicked file to convert on its own (vs. the whole selection). */
   const [convertSeedFile, setConvertSeedFile] = useState<AudioFile | null>(null);
-  /** Preview state for "Unify Track IDs" — null when the dialog is closed. */
-  const [unifyState, setUnifyState] = useState<{ groups: UnifyGroup[]; alternates: number } | null>(
-    null,
-  );
 
   const refreshFfmpeg = useCallback(async () => {
     try {
@@ -788,6 +779,10 @@ export default function App() {
     setProgress(null);
   };
 
+  // Official Latin spellings (built-in list + the owner's entries), shared by
+  // Cyrillic ⇄ Latin and Rename to Standard.
+  const nameMaps = useMemo(() => mergedNameMaps(settings.cyrLatinNames), [settings.cyrLatinNames]);
+
   // Remembers the transform used to build the current standardize preview so
   // applyPending can also apply it to filenames (see standardizeFilename).
   const lastStandardizeTransformRef = useRef<((value: string) => string) | null>(null);
@@ -851,6 +846,47 @@ export default function App() {
     );
 
   /**
+   * "Cyrillic ⇄ Latin": Latin artist tags (official spellings first) plus a
+   * both-scripts search alias, through the normal preview/apply/undo flow.
+   * See lib/cyrillicLatin.ts for why the alias exists and where it goes.
+   */
+  const runCyrLatin = async (paths = filesApi.selectedPaths) => {
+    if (!paths.length) return notify("No files selected", "info");
+    const s = settingsRef.current;
+    const aliasField = s.cyrLatinAliasField === "none" ? null : s.cyrLatinAliasField;
+    if (aliasField && s.searchableBackup && s.backupField.charAt(0).toLowerCase() + s.backupField.slice(1) === aliasField) {
+      return notify(
+        `${FIELD_LABELS[aliasField] ?? aliasField} holds your searchable backup. Pick another field for the search alias in Settings → Cyrillic ⇄ Latin.`,
+        "error",
+      );
+    }
+    setBusy(true);
+    try {
+      const { map, errors } = await tagsApi.read(paths);
+      errors.forEach((e) => notify(e, "error"));
+      const filenames = Object.fromEntries(filesApi.files.map((f) => [f.path, f.filename]));
+      const rows = buildScriptPreview(paths, map, filenames, {
+        convertArtist: s.cyrLatinConvertArtist,
+        convertTitle: s.cyrLatinConvertTitle,
+        aliasField,
+        maps: nameMaps,
+      });
+      setTagsMap(map);
+      setPreviewMode("script");
+      setPending(rows);
+      if (!rows.length) notify("No Cyrillic to convert and every alias is already up to date", "info");
+      else {
+        const off = rows.filter((r) => !r.include).length;
+        if (off) notify(`${off} alias${off === 1 ? "" : "es"} would replace an existing value, so they start unticked`, "info");
+      }
+    } catch (e) {
+      notify(String(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /**
    * Manual backend: read the tags, then hand the tracks to the copy/paste
    * dialog instead of calling Ollama. Nothing leaves the app on its own — the
    * user pastes the prompt into whichever AI they like.
@@ -902,6 +938,18 @@ export default function App() {
    * something cryptic mid-run).
    */
   const resolveAiModel = async (): Promise<string | null> => {
+    if (settingsRef.current.aiBackend === "codex") {
+      const info = await invoke<CodexCliInfo>("codex_cli_info");
+      if (!info.found) {
+        notify("No Codex CLI found. Install it in Settings → AI Backend, or with: npm i -g @openai/codex", "error");
+        return null;
+      }
+      if (!info.loggedIn) {
+        notify(info.error ?? "The Codex CLI is not signed in — use Sign in under Settings → AI Backend", "error");
+        return null;
+      }
+      return settingsRef.current.codexModel || "";
+    }
     if (settingsRef.current.aiBackend === "claude") {
       const info = await invoke<ClaudeCliInfo>("claude_cli_info");
       if (!info.found) {
@@ -1019,6 +1067,94 @@ export default function App() {
     }
   };
 
+  // Latest hook objects for code that keeps running across a tab switch (the
+  // library year check opens a tab, then adds tracks to it).
+  const genreLoadRef = useRef(genreLoad);
+  genreLoadRef.current = genreLoad;
+
+  /**
+   * "Check years (library)": asks the AI for the original-song year of every
+   * track in the library index without loading the collection. The AI reads
+   * the index's tags; only the tracks whose year would change are then opened
+   * in a new tab, re-read from disk (the index can be stale, and the write
+   * must start from the file's real tags) and shown as a normal preview.
+   */
+  const runLibraryYearCheck = async () => {
+    if (pending) return notify("Apply or cancel the waiting preview first", "info");
+    const indexTags = libraryIndex.tags;
+    const all = libraryIndex.files.map((f) => f.path).filter((p) => indexTags[p]);
+    if (!all.length) return notify("The library index is empty. Choose a Library folder in Settings first.", "info");
+    if (settingsRef.current.aiBackend === "manual") {
+      return notify("The library year check needs Ollama, an API key or the Claude CLI (not the manual backend)", "info");
+    }
+    const ok = await confirm(
+      `Ask the AI for the original release year of all ${all.length} tracks in the library?
+
+Only tracks whose year would change are opened in a new tab for review. Nothing is written until you apply.`,
+      { title: "Check years (library)", kind: "info" },
+    );
+    if (!ok) return;
+    const model = await resolveAiModel();
+    if (model === null) return;
+    setBusy(true);
+    setAiRunning(true);
+    try {
+      const { rows, stopped, batchErrors } = await ai.runClean(
+        all,
+        indexTags,
+        settingsRef.current,
+        model,
+        (done, total) => setProgress({ done, total, label: `Checking years: ${Math.min(done + 1, total)} of ${total}` }),
+        { fields: ["year"], fillEmptyOnly: false },
+      );
+      batchErrors.forEach((e) => notify(`AI batch failed — ${e}`, "error"));
+      const proposed = new Map(rows.filter((r) => r.changed && r.field === "year").map((r) => [r.path, r.after]));
+      if (!proposed.size) {
+        notify(stopped ? "Stopped — no year changes found so far" : "Every year in the library already matches", "info");
+        return;
+      }
+      setProgress({ done: 0, total: 0, label: "Opening the tracks to review…" });
+      if (!(await sessionTabs.openNewTab())) return;
+      // Let the new (empty) tab render before adding to it.
+      await new Promise((r) => setTimeout(r, 50));
+      const paths = [...proposed.keys()];
+      await genreLoadRef.current.addTracks(paths);
+      const { map, errors } = await tagsApi.read(paths);
+      errors.forEach((e) => notify(e, "error"));
+      const review: PendingChange[] = [];
+      for (const path of paths) {
+        const real = map[path];
+        const after = proposed.get(path)!;
+        const before = (real?.year ?? "").trim();
+        if (!real || before === after) continue;
+        review.push({
+          id: `${path}::year`,
+          path,
+          filename: basename(path),
+          field: "year",
+          before,
+          after,
+          include: true,
+          changed: true,
+          kind: "update",
+        });
+      }
+      setTagsMap(map);
+      setPreviewMode("ai");
+      setPending(review);
+      notify(
+        `${review.length} of ${all.length} years would change${stopped ? " (stopped early)" : ""} — review them in the new tab`,
+        "success",
+      );
+    } catch (e) {
+      notify(String(e), "error");
+    } finally {
+      setProgress(null);
+      setAiRunning(false);
+      setBusy(false);
+    }
+  };
+
   const applyPending = async () => {
     if (!pending) return;
     // The Compare view reuses `pending` to render a read-only session diff. Its
@@ -1059,7 +1195,9 @@ export default function App() {
           ? "Rekordbox BPM/Key/Rating into tags"
           : previewMode === "language"
             ? "Detected languages"
-            : `Apply ${previewMode}`,
+            : previewMode === "script"
+              ? "Cyrillic ⇄ Latin"
+              : `Apply ${previewMode}`,
         changes,
       });
       await afterWrite(affected);
@@ -1406,133 +1544,6 @@ export default function App() {
     }
   };
 
-  /**
-   * Scans the loaded files for same-recording clusters (reusing the duplicate
-   * detector) and previews assigning each cluster a shared Track ID, so the
-   * files group as one track. Nothing is written until the dialog is confirmed.
-   */
-  const startUnify = async () => {
-    const paths = filesApi.files.map((f) => f.path);
-    if (paths.length < 2) return notify("Load at least two files first", "info");
-    setBusy(true);
-    setProgress({ done: 0, total: paths.length, label: "Scanning for matches…" });
-    const unlisten = await listen<{ done: number; total: number; phase: string }>(
-      "duplicate-scan-progress",
-      (e) => {
-        const { done, total, phase } = e.payload;
-        setProgress({ done, total, label: `${phase} ${done}/${total}` });
-      },
-    );
-    try {
-      const { map } = await tagsApi.read(paths);
-      setLibraryTags((prev) => ({ ...prev, ...map }));
-      const clusters = await invoke<DuplicateGroup[]>("scan_duplicates", { paths });
-      const dupes = clusters.filter((c) => c.kind === "duplicate");
-      const alternates = clusters.filter((c) => c.kind === "alternate").length;
-
-      let counter = settings.nextTrackId;
-      const groups: UnifyGroup[] = dupes.map((c) => {
-        const existing = c.paths
-          .map((p) => map[p]?.trackId)
-          .find((id) => isUid(id, settings.trackIdDigits));
-        const canonicalId = existing ?? formatTrackId(counter++, settings.trackIdDigits);
-        return {
-          canonicalId,
-          generated: !existing,
-          members: c.paths.map((p) => {
-            const fromId = map[p]?.trackId;
-            const file = filesApi.files.find((f) => f.path === p);
-            return {
-              path: p,
-              format: (file?.format || "?").toUpperCase(),
-              fromId,
-              changes: fromId !== canonicalId,
-            };
-          }),
-        };
-      });
-
-      if (groups.every((g) => g.members.every((m) => !m.changes))) {
-        notify(
-          dupes.length
-            ? "All matching files already share a Track ID"
-            : "No same-recording matches found",
-          "info",
-        );
-        return;
-      }
-      setUnifyState({ groups, alternates });
-    } catch (e) {
-      notify(String(e), "error");
-    } finally {
-      unlisten();
-      setProgress(null);
-      setBusy(false);
-    }
-  };
-
-  const applyUnify = async () => {
-    const state = unifyState;
-    setUnifyState(null);
-    if (!state) return;
-    setBusy(true);
-    try {
-      const attempted: HistoryChange[] = [];
-      const edits = [];
-      let maxCounter = settings.nextTrackId;
-      const { map } = await tagsApi.read(
-        state.groups.flatMap((g) => g.members.filter((m) => m.changes).map((m) => m.path)),
-      );
-      for (const g of state.groups) {
-        const idNum = Number(g.canonicalId);
-        if (g.generated && Number.isFinite(idNum)) maxCounter = Math.max(maxCounter, idNum + 1);
-        for (const m of g.members) {
-          if (!m.changes) continue;
-          const current = map[m.path];
-          if (!current) continue;
-          edits.push({
-            path: m.path,
-            current,
-            field: "trackId" as keyof TagData & string,
-            value: g.canonicalId,
-          });
-          attempted.push({
-            path: m.path,
-            field: "trackId",
-            before: m.fromId ?? "",
-            after: g.canonicalId,
-          });
-        }
-      }
-      const result = await tagsApi.updateFieldMany(edits, settings);
-      result.errors.forEach((e) => notify(e, "error"));
-      const changes = writtenOnly(attempted, result);
-      if (changes.length) {
-        setLibraryTags((prev) => {
-          const next = { ...prev };
-          for (const c of changes) {
-            if (next[c.path]) next[c.path] = { ...next[c.path], trackId: String(c.after) };
-          }
-          return next;
-        });
-        pushHistory({ label: `Unify Track IDs (${changes.length})`, changes });
-        if (maxCounter !== settings.nextTrackId) {
-          void update((prev) => ({ ...prev, nextTrackId: maxCounter }));
-        }
-        await filesApi.refreshPaths(changes.map((c) => c.path));
-        notify(
-          `Linked ${changes.length} file${changes.length === 1 ? "" : "s"} across ${state.groups.length} track${
-            state.groups.length === 1 ? "" : "s"
-          }`,
-          "success",
-        );
-      }
-    } catch (e) {
-      notify(String(e), "error");
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const renameToStandard = async () => {
     const files = filesApi.files.filter((f) => filesApi.selected.has(f.path));
@@ -1566,7 +1577,11 @@ export default function App() {
         const tags = map[file.path];
         if (!tags) continue;
         const uid = isUid(tags.trackId, settings.trackIdDigits) ? tags.trackId : undefined;
-        const stem = buildRenameStem(tags.artist, tags.title, uid, settings.strictFilenames);
+        const stem = buildRenameStem(tags.artist, tags.title, uid, settings.strictFilenames, {
+          maps: nameMaps,
+          genre: tags.genre,
+          language: tags.language,
+        });
         if (stem) stemCounts.set(stem, (stemCounts.get(stem) ?? 0) + 1);
       }
       const collisions = [...stemCounts.values()].filter((n) => n > 1).length;
@@ -1584,6 +1599,7 @@ export default function App() {
         map,
         settings.trackIdDigits,
         settings.strictFilenames,
+        nameMaps,
       );
       result.errors.forEach((e) => notify(e, "error"));
       if (Object.keys(result.mapping).length) {
@@ -2050,8 +2066,8 @@ export default function App() {
 
   const openOrganize = (paths: string[]) => {
     if (!paths.length) return notify("No files selected", "info");
-    if (!settingsRef.current.collectionRoot) {
-      return notify("Set a collection folder first (Settings, Organize)", "info");
+    if (!settingsRef.current.libraryFolder) {
+      return notify("Choose your Library folder first (Settings, Library)", "info");
     }
     setOrganizePaths(paths);
   };
@@ -2085,17 +2101,17 @@ export default function App() {
   /** autoMoveOnSave: files just written that sit outside the collection go into it. */
   const autoMoveAfterSave = async (paths: string[]) => {
     const s = settingsRef.current;
-    if (!s.autoMoveOnSave || !s.collectionRoot) return;
+    if (!s.autoMoveOnSave || !s.libraryFolder) return;
     const norm = (p: string) => p.replace(/\\/g, "/").toLowerCase().replace(/\/+$/, "");
-    const root = norm(s.collectionRoot) + "/";
+    const root = norm(s.libraryFolder) + "/";
     const outside = paths.filter((p) => !norm(p).startsWith(root));
     if (!outside.length) return;
     try {
       const tags = await readTagMap(outside);
       const plan = await invoke<{ from: string; to: string; status: string }[]>("organize_preview", {
         items: outside.map((p) => toOrganizeItem(p, tags[p])),
-        root: s.collectionRoot,
-        pattern: s.organizePattern,
+        root: s.libraryFolder,
+        pattern: FLAT_PATTERN,
       });
       const moves = plan
         .filter((e) => e.status === "move" || e.status === "renamed")
@@ -2540,7 +2556,6 @@ This rewrites the ${meta.singular} tag on ${
         generateIds,
         rekordboxToTags: runRekordboxToTags,
         migrateTrackIds: runTrackIdMigration,
-        startUnify,
         standardizeArtwork,
         squareArtwork,
         removeArt: removeArtForPaths,
@@ -2571,6 +2586,8 @@ This rewrites the ${meta.singular} tag on ${
         showCompare: showHistoryCompare,
         fetchLyrics: runFetchLyrics,
         detectLanguage: runDetectLanguage,
+        cyrLatin: (paths) => runCyrLatin(paths),
+        libraryYears: runLibraryYearCheck,
       },
     },
     settings.aiControl,
@@ -2684,10 +2701,12 @@ This rewrites the ${meta.singular} tag on ${
               onCapitalization={withTrack1<Capitalization>("capitalization", runCapitalizationOnly)}
               onCharacterRules={withTrack("characterRules", runCharacterRules)}
               onRemoveChars={withTrack("removeChars", runRemoveChars)}
+              onCyrLatin={withTrack("cyrLatin", () => void runCyrLatin())}
+              onLibraryYears={withTrack("libraryYears", () => void runLibraryYearCheck())}
+              libraryTrackCount={libraryIndex.stats?.trackCount ?? 0}
               onGenerateIds={withTrack("generateIds", generateIds)}
               onRekordboxToTags={withTrack("rekordboxToTags", runRekordboxToTags)}
               rekordbox={rekordboxInfo}
-              onUnifyIds={withTrack("unifyIds", () => void startUnify())}
               onConvert={withTrack("convert", () => openConvert())}
               onSeparateStems={withTrack("stems", () => void openStems())}
               onConvertFile={withTrack1("convertFile", (f: AudioFile) => openConvert(f))}
@@ -2987,14 +3006,6 @@ This rewrites the ${meta.singular} tag on ${
         />
       )}
 
-      {unifyState && (
-        <UnifyDialog
-          groups={unifyState.groups}
-          alternates={unifyState.alternates}
-          onCancel={() => setUnifyState(null)}
-          onConfirm={() => void applyUnify()}
-        />
-      )}
       </Suspense>
 
       {inspected && (
