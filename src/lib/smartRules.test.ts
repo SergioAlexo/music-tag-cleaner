@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  yearNumber,
   buildRekordboxSmartList,
   compatibleKeys,
   describeRuleSet,
@@ -48,6 +49,17 @@ describe("rule evaluation", () => {
   it("rating and year", () => {
     expect(titles({ match: "all", rules: [{ field: "rating", op: "gt", value: "3" }] })).toEqual(["B", "E"]);
     expect(titles({ match: "all", rules: [{ field: "year", op: "between", value: "2020", value2: "2021" }] })).toEqual(["A", "C"]);
+  });
+  it("a Year tag holding a full date still compares by its year", () => {
+    // TDRC / Vorbis DATE often hold the whole release date; Number() of it is
+    // NaN, so these tracks used to fail every Year rule.
+    const dated = [t({ title: "X", year: "2019-05-12" }), t({ title: "Y", year: "2021-01-01T00:00:00" })];
+    const rule = { match: "all" as const, rules: [{ field: "year" as const, op: "gt" as const, value: "2018" }] };
+    expect(evaluateRuleSet(rule, dated).map((x) => x.title)).toEqual(["X", "Y"]);
+    expect(yearNumber("2019-05-12")).toBe(2019);
+    expect(yearNumber(" 1999")).toBe(1999);
+    expect(yearNumber("")).toBeNull();
+    expect(yearNumber("12345")).toBeNull();
   });
   it("keys: same key in any spelling, and compatible keys", () => {
     expect(titles({ match: "all", rules: [{ field: "key", op: "is", value: "8A" }] })).toEqual(["A", "B"]);

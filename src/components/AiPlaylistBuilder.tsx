@@ -24,6 +24,7 @@ import type {
   TagData,
 } from "../types";
 import { searchTracks } from "../lib/trackSearch";
+import { yearNumber } from "../lib/smartRules";
 import { CLAUDE_OFFLINE_MESSAGE } from "../hooks/useAI";
 import { buildM3u8, buildRekordboxPlaylistXml } from "../lib/rekordboxExport";
 import { Button, Card, CardHeader, cn, inputClass } from "./ui";
@@ -132,7 +133,7 @@ export function AiPlaylistBuilder({
     return tracks.filter((t) => {
       if (excludePaths.has(t.path)) return false;
       if (selectedGenres.length && !selectedGenres.includes(t.genre ?? "")) return false;
-      const year = Number(t.year) || 0;
+      const year = yearNumber(t.year) ?? 0;
       if (year && (year < yFrom || year > yTo)) return false;
       if (!year && (yearFrom || yearTo)) return false;
       const bpm = t.bpm ?? 0;

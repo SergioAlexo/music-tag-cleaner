@@ -165,12 +165,19 @@ pub(crate) fn parse_playlist_response(text: &str, pool_ids: &[u32]) -> PlaylistA
                     if name.is_empty() {
                         return None;
                     }
+                    // Each pool track at most once per set, in the model's
+                    // order: models repeat ids, which put a track in the
+                    // playlist twice. An id is a number or a numeric string;
+                    // one past u32 is rejected rather than wrapped (`as u32`
+                    // turned 4294967297 into track 1).
+                    let mut seen = std::collections::HashSet::new();
                     let track_ids: Vec<u32> = s["trackIds"]
                         .as_array()
                         .map(|ids| {
                             ids.iter()
-                                .filter_map(|id| id.as_u64().map(|n| n as u32))
-                                .filter(|id| valid.contains(id))
+                                .filter_map(|id| id.as_u64().or_else(|| id.as_str().and_then(|s| s.trim().parse().ok())))
+                                .filter_map(|n| u32::try_from(n).ok())
+                                .filter(|id| valid.contains(id) && seen.insert(*id))
                                 .collect()
                         })
                         .unwrap_or_default();
@@ -231,6 +238,15 @@ mod tests {
         let text = r#"{"sets":[{"name":"Warm-up","trackIds":[1,999,2,4242]}]}"#;
         let r = parse_playlist_response(text, &[1, 2]);
         assert_eq!(r.sets[0].track_ids, vec![1, 2]);
+    }
+
+    #[test]
+    fn repeated_wrapped_and_string_ids() {
+        let text = r#"{"sets":[{"name":"Peak","trackIds":[2,1,2,4294967297,"1"," 2 "]}]}"#;
+        let r = parse_playlist_response(text, &[1, 2]);
+        assert_eq!(r.sets[0].track_ids, vec![2, 1], "each track once, nothing wrapped into a real id");
+        let r = parse_playlist_response(r#"{"sets":[{"name":"S","trackIds":["2","x"]}]}"#, &[1, 2]);
+        assert_eq!(r.sets[0].track_ids, vec![2]);
     }
 
     #[test]

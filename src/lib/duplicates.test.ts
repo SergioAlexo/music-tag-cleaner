@@ -117,6 +117,12 @@ describe("suggestAlternates", () => {
     expect(s.reasons["m/A - Song (Radio Edit).mp3"]).toMatch(/3:15.*6:12/);
   });
 
+  it("never writes a 60th second in a duration", () => {
+    const files = filesOf(af("m/A - Song (Extended Mix).mp3", 419.7), af("m/A - Song (Radio Edit).mp3", 239.6));
+    const s = suggestAlternates(Object.keys(files), files, {});
+    expect(s.reasons["m/A - Song (Radio Edit).mp3"]).toMatch(/4:00.*7:00/);
+  });
+
   it("treats an untagged shorter file as the radio cut only next to a tagged extended one", () => {
     const tagged = filesOf(af("m/A - Song (Extended).mp3", 360), af("m/A - Song.mp3", 200));
     expect(suggestAlternates(Object.keys(tagged), tagged, {}).states["m/A - Song.mp3"]).toBe("remove");

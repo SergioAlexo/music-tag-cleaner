@@ -44,6 +44,11 @@ describe("key conversion", () => {
     expect(toCamelot(parseKey("G#m")!)).toBe("1A");
     expect(toCamelot(parseKey("A♭m")!)).toBe("1A");
     expect(toCamelot(parseKey("F♯ minor")!)).toBe("11A");
+    // Spelled-out suffixes in any case used to parse as nothing at all.
+    expect(toCamelot(parseKey("F# Minor")!)).toBe("11A");
+    expect(toCamelot(parseKey("Ab Major")!)).toBe("4B");
+    expect(toCamelot(parseKey("C MAJ")!)).toBe("8B");
+    expect(toCamelot(parseKey("a Min")!)).toBe("8A");
     expect(toCamelot(parseKey("Bb major")!)).toBe("6B");
     expect(toCamelot(parseKey("bb")!)).toBe("6B");
     expect(toCamelot(parseKey("08a")!)).toBe("8A");

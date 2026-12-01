@@ -219,7 +219,12 @@ export function versionInfo(name: string): VersionInfo {
   return { kind, label: labels.join(" · "), explicit, remix };
 }
 
-const mmss = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.round(secs % 60)).padStart(2, "0")}`;
+// Rounded to whole seconds first: rounding only the seconds part turned
+// 3:59.6 into "3:60".
+const mmss = (secs: number) => {
+  const whole = Math.round(secs);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+};
 
 /** A shorter cut has to be this much shorter before it is called a radio edit of the keeper. */
 const SHORTER_BY_SECS = 20;

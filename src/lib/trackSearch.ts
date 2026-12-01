@@ -204,7 +204,10 @@ export function matchesTerms(
   haystack?: string,
 ): boolean {
   if (!terms.length) return true;
-  const all = haystack ?? trackSearchText(file, tag);
+  // Cached: the track table re-runs this over every row on each keystroke,
+  // and building the text (with its transliteration fold) per row per
+  // keystroke was most of the cost of typing into the search box.
+  const all = haystack ?? cachedTrackSearchText(file, tag);
   for (const term of terms) {
     const target = term.field ? fieldText(file, tag, term.field) : all;
     let hit = target.includes(term.text) || (!term.field && term.alt !== null && target.includes(term.alt));

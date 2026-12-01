@@ -451,6 +451,9 @@ fn build_m3u8(track_ids: &[i64], tracks_by_id: &HashMap<i64, ParsedTrack>) -> (S
             t.name.clone()
         };
         let label = if t.artist.is_empty() { title } else { format!("{} - {}", t.artist, title) };
+        // One line per entry: a line break in a tag (an XML `&#10;`) ended
+        // the #EXTINF line early and the rest read as a file path.
+        let label = label.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
         let duration = t.total_time_secs.unwrap_or(-1);
         lines.push(format!("#EXTINF:{duration},{label}"));
         lines.push(t.location.clone());
@@ -812,6 +815,25 @@ pub async fn import_rekordbox_library_tags(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn m3u8_entries_stay_on_one_line_each() {
+        let mut by_id = HashMap::new();
+        by_id.insert(
+            1,
+            ParsedTrack {
+                track_id: 1,
+                location: "C:/Music/a.mp3".into(),
+                name: "Line one\r\nline two".into(),
+                artist: "A".into(),
+                total_time_secs: Some(200),
+                ..Default::default()
+            },
+        );
+        let (body, n) = build_m3u8(&[1], &by_id);
+        assert_eq!(n, 1);
+        assert_eq!(body, "#EXTM3U\n#EXTINF:200,A - Line one line two\nC:/Music/a.mp3\n");
+    }
+
     use super::*;
 
     /// Manual, opt-in smoke test against a real rekordbox.xml — parsing

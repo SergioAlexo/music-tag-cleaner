@@ -267,25 +267,31 @@ fn clean_title(title: &str) -> String {
             _ => {}
         }
     }
-    // ASCII folding only: the markers are ASCII, and unlike `to_lowercase`
-    // it never changes a byte offset ("İ" grows from 2 to 3 bytes when
-    // lowercased), so `cut` is always a char boundary in `out`.
-    let lower = out.to_ascii_lowercase();
-    let cut = [" feat.", " feat ", " ft.", " ft ", " featuring ", " - "]
-        .iter()
-        .filter_map(|m| lower.find(m))
-        .min()
-        .unwrap_or(out.len());
+    let cut = first_marker(&out, &[" feat.", " feat ", " ft.", " ft ", " featuring ", " - "]);
     out[..cut].trim().to_string()
 }
 
+/// Byte offset in `s` of the earliest of `markers` (lowercase), matched
+/// case-insensitively; `s.len()` when none occurs.
+///
+/// Searched in `s` itself, not in `s.to_lowercase()`: lowercasing can change a
+/// character's byte length (Turkish "İ" 2 -> 3 bytes, the Kelvin sign 3 -> 1),
+/// so an offset found in the lowercased copy cut "İzel & Tarkan" in the wrong
+/// place, or panicked slicing inside a character.
+fn first_marker(s: &str, markers: &[&str]) -> usize {
+    s.char_indices()
+        .map(|(i, _)| i)
+        .find(|&i| {
+            markers.iter().any(|m| {
+                let mut rest = s[i..].chars().flat_map(char::to_lowercase);
+                m.chars().all(|c| rest.next() == Some(c))
+            })
+        })
+        .unwrap_or(s.len())
+}
+
 fn first_artist(artist: &str) -> String {
-    let lower = artist.to_ascii_lowercase(); // see clean_title
-    let cut = [",", " & ", " feat", " ft.", " x ", ";", " and "]
-        .iter()
-        .filter_map(|m| lower.find(m))
-        .min()
-        .unwrap_or(artist.len());
+    let cut = first_marker(artist, &[",", " & ", " feat", " ft.", " x ", ";", " and "]);
     artist[..cut].trim().to_string()
 }
 
@@ -914,6 +920,13 @@ mod tests {
         assert_eq!(first_artist("Bad Bunny, Drake"), "Bad Bunny");
         assert_eq!(first_artist("A & B"), "A");
         assert_eq!(first_artist("Solo"), "Solo");
+        assert_eq!(first_artist("SOLO FT. Other"), "SOLO");
+        // Lowercasing "İ" (2 bytes) gives 3 bytes, so a cut found in the
+        // lowercased copy landed inside a character of the original: a panic.
+        assert_eq!(first_artist("İzel & Tarkan"), "İzel");
+        assert_eq!(clean_title("İstanbul İstanbul feat. Sezen"), "İstanbul İstanbul");
+        assert_eq!(clean_title("\u{212A}ommt FEAT. X"), "\u{212A}ommt");
+        assert_eq!(first_artist("Aé\u{212A} & X"), "Aé\u{212A}"); // used to panic
     }
 
     #[test]

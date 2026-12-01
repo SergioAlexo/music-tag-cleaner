@@ -667,6 +667,18 @@ pub fn cancel_ytmusic_enrich(cancel: tauri::State<'_, EnrichCancelFlag>) {
     cancel.0.fetch_add(1, Ordering::SeqCst);
 }
 
+/// The playlist URL as yt-dlp's argument: an http(s) link, trimmed. Anything
+/// else is refused before yt-dlp sees it.
+fn playlist_url_arg(url: &str) -> Result<String, String> {
+    let u = url.trim();
+    let lower = u.to_ascii_lowercase();
+    if lower.starts_with("https://") || lower.starts_with("http://") {
+        Ok(u.to_string())
+    } else {
+        Err(format!("Not a YouTube link: {u}"))
+    }
+}
+
 /// Fetches a playlist's track list — title, duration, video id — via one
 /// `yt-dlp -J --flat-playlist` call (no per-video requests, no downloading).
 /// Works for both `music.youtube.com/playlist?list=…` and plain
@@ -683,6 +695,7 @@ pub async fn fetch_ytmusic_playlist(app: AppHandle, url: String) -> Result<Playl
     .map_err(|_| "yt-dlp lookup task panicked".to_string())?
     .ok_or_else(|| "yt-dlp is not installed — install it from Settings first".to_string())?;
 
+    let url = playlist_url_arg(&url)?;
     let output = tauri::async_runtime::spawn_blocking(move || {
         let mut cmd = Command::new(&exe);
         cmd.args([
@@ -692,6 +705,10 @@ pub async fn fetch_ytmusic_playlist(app: AppHandle, url: String) -> Result<Playl
             "--ignore-errors",
             "--socket-timeout",
             YTDLP_SOCKET_TIMEOUT,
+            // Everything after `--` is a URL, never an option: this command
+            // is reachable from plugins and the AI-control bridge, and a
+            // "URL" such as `--exec calc` would otherwise run a program.
+            "--",
             &url,
         ]);
         hide_console(&mut cmd);
@@ -905,6 +922,13 @@ pub async fn delete_import_session(app: AppHandle, key: String) -> Result<(), St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_playlist_url_must_be_an_http_link() {
+        assert_eq!(playlist_url_arg(" https://music.youtube.com/playlist?list=PL1 ").unwrap(), "https://music.youtube.com/playlist?list=PL1");
+        assert!(playlist_url_arg("--exec calc").is_err());
+        assert!(playlist_url_arg("file:///C:/x").is_err());
+    }
 
     #[test]
     fn search_url_escapes_the_song_and_asks_for_songs_only() {

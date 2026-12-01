@@ -1515,17 +1515,29 @@ Only tracks whose year would change are opened in a new tab for review. Nothing 
         dropLibraryTags(newPaths);
       }
       if (opts.deleteOriginals && ok.length) {
+        // Only what really went to the Recycle Bin leaves the list: a source
+        // whose delete failed (locked by a DJ app) is still on disk, and used
+        // to vanish from the table anyway. A conversion whose tag copy failed
+        // keeps its original too — that file is the only one still carrying
+        // every tag (Track ID, cues, rating), so it isn't ours to bin.
+        const removed: string[] = [];
         for (const o of ok) {
+          if (o.error) {
+            notify(`Kept ${basename(o.source)}: its tags didn't fully copy to the converted file`, "info");
+            continue;
+          }
           try {
             await invoke("delete_file", { path: o.source });
+            removed.push(o.source);
           } catch (e) {
             notify(`Could not remove ${basename(o.source)}: ${e}`, "error");
           }
         }
-        const removed = ok.map((o) => o.source);
-        invalidateCovers(removed);
-        filesApi.removeFiles(removed);
-        void reindexLibraryPaths(removed);
+        if (removed.length) {
+          invalidateCovers(removed);
+          filesApi.removeFiles(removed);
+          void reindexLibraryPaths(removed);
+        }
       }
       if (ok.length) {
         notify(

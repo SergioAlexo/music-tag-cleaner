@@ -339,7 +339,26 @@ pub fn copy_verify_delete(src: &Path, dst: &Path) -> Result<(), String> {
         let _ = fs::remove_file(&part);
         return Err(e);
     }
-    fs::remove_file(src).map_err(|e| format!("Copied, but couldn't remove the original: {e}"))
+    // The original couldn't go (open in a DJ app or player): take the copy
+    // back, so a failed move leaves one file where it was rather than two.
+    if let Err(e) = fs::remove_file(src) {
+        return Err(match fs::remove_file(dst) {
+            Ok(()) => format!("Couldn't move the file — it may be open in another program: {e}"),
+            Err(_) => format!("Copied, but couldn't remove the original: {e}"),
+        });
+    }
+    Ok(())
+}
+
+/// Whether a rename failed only because source and target are on different
+/// volumes — the one failure a copy can stand in for. Any other one (the
+/// file is open in a DJ app, access denied) has to be reported: falling back
+/// to a copy then left two copies of the track, or one the app no longer
+/// pointed at.
+fn crosses_devices(e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::CrossesDevices
+        // ERROR_NOT_SAME_DEVICE / EXDEV, in case the kind isn't mapped.
+        || e.raw_os_error() == Some(if cfg!(windows) { 17 } else { 18 })
 }
 
 /// Moves `src` to `dst`, never overwriting. If `dst` has meanwhile been taken
@@ -360,10 +379,14 @@ pub fn move_file_safely(src: &Path, dst: &Path) -> Result<PathBuf, String> {
     // and only another process creating that exact name could hit it.
     match fs::rename(src, &dst) {
         Ok(()) => Ok(dst),
-        Err(_) => {
+        Err(e) if crosses_devices(&e) => {
             copy_verify_delete(src, &dst)?;
             Ok(dst)
         }
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            Err(format!("Couldn't move the file — it may be open in another program: {e}"))
+        }
+        Err(e) => Err(format!("Couldn't move the file: {e}")),
     }
 }
 
@@ -925,6 +948,36 @@ mod tests {
         assert!(copy_verify_delete(&s2, &t2).is_err());
         assert!(s2.exists());
         let _ = fs::remove_dir_all(d);
+    }
+
+    /// A track open in another program (here: opened without delete
+    /// sharing, as players hold them) used to fail the rename, then get
+    /// copied by the cross-volume fallback, whose final delete failed too:
+    /// two copies, and an error. Now the move just fails, leaving one file.
+    #[cfg(windows)]
+    #[test]
+    fn a_locked_file_is_not_copied_when_its_move_fails() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = tmp("locked");
+        let src = d.join("s.mp3");
+        let dst = d.join("out").join("s.mp3");
+        fs::write(&src, b"track").unwrap();
+        let hold = fs::OpenOptions::new().read(true).share_mode(1 /* FILE_SHARE_READ */).open(&src).unwrap();
+        assert!(move_file_safely(&src, &dst).is_err());
+        assert!(src.exists());
+        assert!(!dst.exists(), "no second copy left behind");
+        // The copy path itself rolls back when the original can't be removed.
+        assert!(copy_verify_delete(&src, &dst).is_err());
+        assert!(src.exists());
+        assert!(!dst.exists());
+        drop(hold);
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn only_a_cross_volume_rename_failure_falls_back_to_copying() {
+        assert!(crosses_devices(&std::io::Error::from(std::io::ErrorKind::CrossesDevices)));
+        assert!(!crosses_devices(&std::io::Error::from(std::io::ErrorKind::PermissionDenied)));
     }
 
     #[test]
