@@ -20,10 +20,10 @@ describe("transliterate", () => {
     expect(transliterate("Щука", "ru")).toBe("Shchuka");
   });
   it("uses the Ukrainian 2010 system", () => {
-    expect(transliterate("Згадай Мене", "uk")).toBe("Zghadai Mene");
+    expect(transliterate("Згадай Мене", "uk")).toBe("Zgadai Mene");
     expect(transliterate("Їжак Юля Яна Єва", "uk")).toBe("Yizhak Yulia Yana Yeva");
     expect(transliterate("Пʼю", "uk")).toBe("Piu");
-    expect(transliterate("Гурт", "uk")).toBe("Hurt");
+    expect(transliterate("Гурт", "uk")).toBe("Gurt");
   });
   it("keeps all-caps words all-caps and leaves Latin alone", () => {
     expect(transliterate("НЛО", "ru")).toBe("NLO");

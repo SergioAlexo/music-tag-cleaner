@@ -35,7 +35,12 @@ import { SidebarTrackSearch } from "./SidebarTrackSearch";
 export type SidebarMode = "folders" | "genres" | "albums" | "languages" | "artists" | "tracks" | "search";
 
 /** The facet a list mode browses. */
-const MODE_FACET: Partial<Record<SidebarMode, Facet>> = { genres: "genre", albums: "album", languages: "language" };
+const MODE_FACET: Partial<Record<SidebarMode, Facet>> = {
+  genres: "genre",
+  albums: "album",
+  languages: "language",
+  artists: "artist",
+};
 
 /** What the sidebar currently narrows the track table down to, if anything. */
 export type SidebarFilter =
@@ -75,19 +80,6 @@ function buildFolderTree(files: AudioFile[]): FolderNode {
     }
   }
   return root;
-}
-
-/** Tallies raw string values (e.g. every track's genre or artist), unmerged — this is for exact-match browsing, not the fuzzy grouping Detect Genres does. */
-function tally(values: (string | undefined | null)[]): { name: string; count: number }[] {
-  const counts = new Map<string, number>();
-  for (const v of values) {
-    const t = v?.trim();
-    if (!t) continue;
-    counts.set(t, (counts.get(t) ?? 0) + 1);
-  }
-  return [...counts.entries()]
-    .map(([name, count]) => ({ name, count }))
-    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
 function FolderRow({
@@ -228,7 +220,7 @@ export function LibrarySidebar({
         return "count";
       }
     };
-    return { genre: read("genre"), album: read("album"), language: read("language") };
+    return { genre: read("genre"), album: read("album"), language: read("language"), artist: read("artist") };
   });
   const toggleSort = (facet: Facet) => {
     const next: FacetSort = sorts[facet] === "count" ? "name" : "count";
@@ -267,9 +259,10 @@ export function LibrarySidebar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [libraryFacets.language, files, tags],
   );
-  const artistCounts = useMemo(
-    () => tally(files.map((f) => tags[f.path]?.artist)),
-    [files, tags],
+  const artistItems = useMemo(
+    () => facetItems("artist"),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [libraryFacets.artist, files, tags],
   );
 
   const select = (mode: "folder" | "artist" | "group", value: string) => {
@@ -328,11 +321,13 @@ export function LibrarySidebar({
     arrangeFacet(items, sorts[facet], query, FACETS[facet].noneLabel, FACETS[facet].display);
   const modeFacet = MODE_FACET[mode];
   const arrangedFacet = modeFacet
-    ? arranged(modeFacet, modeFacet === "genre" ? genreItems : modeFacet === "album" ? albumItems : languageItems)
+    ? arranged(
+        modeFacet,
+        { genre: genreItems, album: albumItems, language: languageItems, artist: artistItems }[modeFacet],
+      )
     : [];
   const activeFacetPick: FacetPick | null =
     activePick ?? (filter?.mode === "facet" ? filter.pick : null);
-  const filteredArtists = q ? artistCounts.filter((a) => a.name.toLowerCase().includes(q)) : artistCounts;
   const filteredGroups = q
     ? trackGroups.filter(
         (g) =>
@@ -485,7 +480,7 @@ export function LibrarySidebar({
         />
       )}
 
-      <div className={cn("overflow-y-auto p-1.5", mode === "genres" || mode === "albums" || mode === "search" ? "hidden" : "flex-1")}>
+      <div className={cn("overflow-y-auto p-1.5", modeFacet || mode === "search" ? "hidden" : "flex-1")}>
         {mode === "folders" &&
           (folderTree.children.size === 0 ? (
             <p className="px-1.5 py-2 text-xs text-muted-foreground">No folders loaded.</p>
@@ -502,24 +497,6 @@ export function LibrarySidebar({
                   onSelect={(p) => select("folder", p)}
                 />
               ))
-          ))}
-        {mode === "artists" &&
-          (filteredArtists.length === 0 ? (
-            <p className="px-1.5 py-2 text-xs text-muted-foreground">No artists found.</p>
-          ) : (
-            filteredArtists.map((a) => (
-              <button
-                key={a.name}
-                onClick={() => select("artist", a.name)}
-                className={cn(
-                  "flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-sm hover:bg-accent",
-                  filter?.mode === "artist" && filter.value === a.name && "bg-accent font-medium",
-                )}
-              >
-                <span className="min-w-0 flex-1 truncate">{a.name}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">{a.count}</span>
-              </button>
-            ))
           ))}
         {mode === "tracks" &&
           (filteredGroups.length === 0 ? (

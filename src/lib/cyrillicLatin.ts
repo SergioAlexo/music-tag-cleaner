@@ -14,12 +14,15 @@
  *     is left alone because Rekordbox's My Tag writes there). Typing either
  *     script then finds the track with no keyboard-layout switch mid-set.
  *
- * Russian and Ukrainian transliterate differently (Г is G in Russian and H in
- * Ukrainian, И is I vs Y), so each value is transliterated with its own
+ * Russian and Ukrainian transliterate differently (И is I vs Y, Є/Ї/Ю/Я), so
+ * each value is transliterated with its own
  * language's rules: letters only one language has decide it, then the genre
  * ("UA …"/"RU …", how the owner tags), then the Language tag; Russian otherwise.
  * Ukrainian follows the official 2010 national system (word-initial Є/Ї/Й/Ю/Я
- * become Ye/Yi/Y/Yu/Ya, "зг" → "zgh"); Russian a plain BGN-style scheme.
+ * become Ye/Yi/Y/Yu/Ya) with one owner's choice: Г is G, like Ґ and like in
+ * Russian, not the official H ("Гурт" → "Gurt"), so the same name doesn't get
+ * two spellings depending on which language it was detected as. Russian is a
+ * plain BGN-style scheme.
  *
  * No React or Tauri imports, so it is unit-testable.
  */
@@ -63,7 +66,7 @@ const RU: Record<string, string> = {
   і: "i", ї: "yi", є: "ye", ґ: "g",
 };
 const UK: Record<string, string> = {
-  а: "a", б: "b", в: "v", г: "h", ґ: "g", д: "d", е: "e", є: "ie", ж: "zh", з: "z", и: "y", і: "i",
+  а: "a", б: "b", в: "v", г: "g", ґ: "g", д: "d", е: "e", є: "ie", ж: "zh", з: "z", и: "y", і: "i",
   ї: "i", й: "i", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u",
   ф: "f", х: "kh", ц: "ts", ч: "ch", ш: "sh", щ: "shch", ь: "", ю: "iu", я: "ia",
   ы: "y", э: "e", ё: "io", ъ: "",
@@ -90,7 +93,6 @@ export function transliterate(text: string, lang: CyrLang): string {
     if (APOSTROPHES.test(ch) && CYRILLIC.test(prev) && CYRILLIC.test(next)) continue;
     let t: string | undefined;
     if (lang === "uk" && lo in UK_INITIAL && !/\p{L}/u.test(prev)) t = UK_INITIAL[lo];
-    else if (lang === "uk" && lo === "г" && prev.toLowerCase() === "з") t = "gh";
     else t = table[lo];
     if (t === undefined) {
       out += ch;

@@ -37,6 +37,7 @@ export function useLibraryIndex(notify: Notify) {
     genre: [],
     album: [],
     language: [],
+    artist: [],
   });
   const [indexing, setIndexing] = useState(false);
   const [progress, setProgress] = useState<IndexProgress | null>(null);
@@ -47,14 +48,15 @@ export function useLibraryIndex(notify: Notify) {
   const refreshStats = useCallback(async () => {
     try {
       // Independent queries — issued together rather than one after the other.
-      const [nextStats, genre, album, language] = await Promise.all([
+      const [nextStats, genre, album, language, artist] = await Promise.all([
         invoke<LibraryStats>("library_stats"),
         invoke<FacetCount[]>("library_facets", { facet: "genre" }),
         invoke<FacetCount[]>("library_facets", { facet: "album" }),
         invoke<FacetCount[]>("library_facets", { facet: "language" }),
+        invoke<FacetCount[]>("library_facets", { facet: "artist" }),
       ]);
       setStats(nextStats);
-      setFacets({ genre, album, language });
+      setFacets({ genre, album, language, artist });
     } catch {
       // A missing/locked database is not worth a toast on every poll — the
       // Settings card shows "not indexed yet", which is the honest state.

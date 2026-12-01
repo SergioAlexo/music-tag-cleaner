@@ -616,7 +616,7 @@ pub async fn index_library(app: AppHandle, rescan_all: bool) -> Result<IndexSumm
                 let (mtime, size) = file_stat(p).unwrap_or((0, 0));
                 let row = read_for_index(&path);
                 let n = parsed_count.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                if n % 32 == 0 || n == reading_total {
+                if n.is_multiple_of(32) || n == reading_total {
                     emit_progress(&app, "reading", n, reading_total, &path);
                 }
                 (path, mtime, size, row)
@@ -842,6 +842,7 @@ pub enum Facet {
     Genre,
     Album,
     Language,
+    Artist,
 }
 
 impl Facet {
@@ -852,6 +853,7 @@ impl Facet {
             Facet::Genre => "genre",
             Facet::Album => "album",
             Facet::Language => "language",
+            Facet::Artist => "artist",
         }
     }
     /// SQL for the second grouping key. Albums are told apart by album artist
@@ -1003,7 +1005,7 @@ pub async fn retag_field(
             &paths,
             |path| {
                 let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                if n % 16 == 0 || n == total {
+                if n.is_multiple_of(16) || n == total {
                     emit_progress(&app2, "retagging", n, total, path);
                 }
                 let mut tags = match read_tags_impl(path) {
@@ -1319,7 +1321,7 @@ mod tests {
         // "Music" and deleted them.
         let known_paths = ["C:/Music/a.mp3", "C:/Offline/b.mp3", "C:/Music2/c.mp3"];
         let seen: BTreeSet<String> = BTreeSet::new(); // none was walked this run
-        let available_roots = vec!["C:/Music".to_string()]; // only Music resolved to a dir
+        let available_roots = ["C:/Music".to_string()]; // only Music resolved to a dir
         let stale: Vec<&&str> = known_paths
             .iter()
             .filter(|k| !seen.contains(**k))
@@ -1520,7 +1522,7 @@ mod tests {
         let mut bytes = Vec::new();
         for _ in 0..20 {
             bytes.extend_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
-            bytes.extend(std::iter::repeat(0u8).take(413));
+            bytes.extend(std::iter::repeat_n(0u8, 413));
         }
         std::fs::write(&path, bytes).unwrap();
         let p = path.to_str().unwrap();
@@ -1548,7 +1550,7 @@ mod tests {
         let mut bytes = Vec::new();
         for _ in 0..20 {
             bytes.extend_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
-            bytes.extend(std::iter::repeat(0u8).take(413));
+            bytes.extend(std::iter::repeat_n(0u8, 413));
         }
         std::fs::write(&path, bytes).unwrap();
         let p = path.to_str().unwrap();

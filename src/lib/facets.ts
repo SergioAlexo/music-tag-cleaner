@@ -10,7 +10,7 @@ import { languageName } from "./language";
  * `Facet` (library_index.rs), and nothing in the sidebar, the load hook or the
  * rename flow.
  */
-export type Facet = "genre" | "album" | "language";
+export type Facet = "genre" | "album" | "language" | "artist";
 
 export interface FacetMeta {
   /** Plural, for the tab and empty states. */
@@ -19,9 +19,9 @@ export interface FacetMeta {
   /** What the empty bucket is called ("No genre"). */
   noneLabel: string;
   /** The `TagData` key this facet reads. */
-  tagKey: "genre" | "album" | "language";
+  tagKey: "genre" | "album" | "language" | "artist";
   /** The `retag_field` field name that rewrites it. */
-  retagField: "genre" | "album" | "language";
+  retagField: "genre" | "album" | "language" | "artist";
   /** Whether values are told apart by album artist (two "Greatest Hits"). */
   byAlbumArtist: boolean;
   /** How a stored value reads in the UI (a language code as its name). Default: as stored. */
@@ -53,6 +53,17 @@ export const FACETS: Record<Facet, FacetMeta> = {
     retagField: "language",
     byAlbumArtist: false,
     display: languageName,
+  },
+  // Listed from the index like the others: tallying only the loaded files
+  // left the Artists tab empty ("No artists found") whenever nothing was
+  // loaded, though the whole library was indexed.
+  artist: {
+    label: "Artists",
+    singular: "artist",
+    noneLabel: "No artist",
+    tagKey: "artist",
+    retagField: "artist",
+    byAlbumArtist: false,
   },
 };
 
