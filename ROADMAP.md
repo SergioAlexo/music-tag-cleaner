@@ -3478,7 +3478,7 @@ must never lock someone out of editing their own files.
   output window (design in `F3.md`).
 - (add items here)
 
-### 85. Ukrainian Г → G (owner's choice) — v0.25.1
+### 85. Ukrainian Г → G (owner's choice) — v0.25.2
 
 The owner wants Г and Ґ always written as G. Ukrainian used the official 2010
 H ("Гурт" → "Hurt", "зг" → "zgh"), so a name came out with G or H depending on
@@ -3490,7 +3490,7 @@ in Latin are not touched by Cyrillic ⇄ Latin, so earlier conversions keep thei
 **Verification.** Vitest: `cyrillicLatin.test.ts` updated ("Gurt", "Zgadai");
 all lib tests pass.
 
-### 86. Library sidebar: Artists lists the whole library — v0.25.1
+### 86. Library sidebar: Artists lists the whole library — v0.25.2
 
 The Artists tab tallied only the loaded files, so with nothing loaded it said
 "No artists found" although the library was indexed. Artist is now a fourth
@@ -3501,7 +3501,7 @@ them everywhere. Without an index it still falls back to the loaded files.
 
 **Verification.** tsc, 494 Vitest, Rust `library_index` tests pass.
 
-### 87. Crash review: lowercase-offset panics, clippy cleanup — v0.25.1
+### 87. Crash review: lowercase-offset panics, clippy cleanup — v0.25.2
 
 A full pass over the Rust side for anything that can panic outside tests.
 Real finds (the lyrics half later superseded by item 88's `first_marker`): `lyrics.rs` `clean_title`/`first_artist` searched a fully
