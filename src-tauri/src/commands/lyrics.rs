@@ -247,7 +247,7 @@ fn pick_best(results: &[Value], duration: Option<f64>) -> Option<Found> {
         } else {
             10.0
         } - diff;
-        if best.as_ref().map_or(true, |(s, _)| score > *s) {
+        if best.as_ref().is_none_or(|(s, _)| score > *s) {
             best = Some((score, f));
         }
     }
@@ -267,7 +267,10 @@ fn clean_title(title: &str) -> String {
             _ => {}
         }
     }
-    let lower = out.to_lowercase();
+    // ASCII folding only: the markers are ASCII, and unlike `to_lowercase`
+    // it never changes a byte offset ("İ" grows from 2 to 3 bytes when
+    // lowercased), so `cut` is always a char boundary in `out`.
+    let lower = out.to_ascii_lowercase();
     let cut = [" feat.", " feat ", " ft.", " ft ", " featuring ", " - "]
         .iter()
         .filter_map(|m| lower.find(m))
@@ -277,7 +280,7 @@ fn clean_title(title: &str) -> String {
 }
 
 fn first_artist(artist: &str) -> String {
-    let lower = artist.to_lowercase();
+    let lower = artist.to_ascii_lowercase(); // see clean_title
     let cut = [",", " & ", " feat", " ft.", " x ", ";", " and "]
         .iter()
         .filter_map(|m| lower.find(m))
@@ -436,7 +439,7 @@ fn cache_put(conn: &Connection, key: &str, f: Option<&Found>) -> Result<(), Stri
         params![
             key,
             f.is_some() as i64,
-            f.map_or(false, |f| f.instrumental) as i64,
+            f.is_some_and(|f| f.instrumental) as i64,
             f.and_then(|f| f.synced.clone()),
             f.and_then(|f| f.plain.clone()),
             now_secs()
@@ -804,6 +807,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn search_terms_survive_letters_that_widen_when_lowercased() {
+        // "\u{130}" (İ) is 2 bytes but lowercases to 3; cutting the original
+        // at an offset from a fully lowercased copy used to panic.
+        assert_eq!(clean_title("\u{130}\u{130}\u{130} Ask feat. Someone"), "\u{130}\u{130}\u{130} Ask");
+        assert_eq!(first_artist("\u{130}brahim Tatl\u{131}ses & Friend"), "\u{130}brahim Tatl\u{131}ses");
+    }
+
+    #[test]
     fn parses_timestamps_in_every_lrc_flavour() {
         let src = "[ar:Someone]\n[ti:Song]\n[00:12.00]First\n[00:15.5]Second\n[01:02.345]Third\n[01:05]Fourth\n[00:20.00][00:40.00]Chorus\n";
         let lines = parse_lrc(src);
@@ -941,7 +952,7 @@ mod tests {
         let mut bytes = Vec::new();
         for _ in 0..20 {
             bytes.extend_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
-            bytes.extend(std::iter::repeat(0u8).take(413));
+            bytes.extend(std::iter::repeat_n(0u8, 413));
         }
         bytes
     }

@@ -1301,7 +1301,7 @@ pub async fn write_tags_batch(
                     backup_field.clone(),
                 );
                 let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-                if n % step == 0 || n == total {
+                if n.is_multiple_of(step) || n == total {
                     let _ = app.emit("write-progress", WriteProgress { done: n, total });
                 }
                 WriteResult {
@@ -2308,7 +2308,7 @@ pub async fn standardize_tag_containers(
             |path| {
                 let outcome = standardize_container_blocking(path);
                 let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-                if n % step == 0 || n == total {
+                if n.is_multiple_of(step) || n == total {
                     let _ = app.emit("write-progress", WriteProgress { done: n, total });
                 }
                 (path.clone(), outcome)
@@ -2597,7 +2597,7 @@ mod tests {
         let mut bytes = Vec::new();
         for _ in 0..20 {
             bytes.extend_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
-            bytes.extend(std::iter::repeat(0u8).take(413));
+            bytes.extend(std::iter::repeat_n(0u8, 413));
         }
         bytes
     }

@@ -3477,3 +3477,53 @@ must never lock someone out of editing their own files.
   smart-rule encodings (BPM/rating/key/date); Mixxx-follow mode for the lyrics
   output window (design in `F3.md`).
 - (add items here)
+
+### 85. Ukrainian Г → G (owner's choice) — v0.25.1
+
+The owner wants Г and Ґ always written as G. Ukrainian used the official 2010
+H ("Гурт" → "Hurt", "зг" → "zgh"), so a name came out with G or H depending on
+which language it was detected as. `UK.г` is now "g" and the "zgh" special case
+is gone (`src/lib/cyrillicLatin.ts`); official artist spellings in the name list
+(e.g. "Selyski Hudaky") still win, since they are the artist's own. Tags already
+in Latin are not touched by Cyrillic ⇄ Latin, so earlier conversions keep their H.
+
+**Verification.** Vitest: `cyrillicLatin.test.ts` updated ("Gurt", "Zgadai");
+all lib tests pass.
+
+### 86. Library sidebar: Artists lists the whole library — v0.25.1
+
+The Artists tab tallied only the loaded files, so with nothing loaded it said
+"No artists found" although the library was indexed. Artist is now a fourth
+facet (`Facet::Artist` → `artist` column; `FACETS.artist` in `src/lib/facets.ts`)
+and goes through the same code as Genres/Albums/Languages: every indexed artist
+with counts, A–Z/count sort, a click loads that artist's tracks, rename retags
+them everywhere. Without an index it still falls back to the loaded files.
+
+**Verification.** tsc, 494 Vitest, Rust `library_index` tests pass.
+
+### 87. Crash review: lowercase-offset panics, clippy cleanup — v0.25.1
+
+A full pass over the Rust side for anything that can panic outside tests.
+Real finds: `lyrics.rs` `clean_title`/`first_artist` searched a fully
+lowercased copy and cut the original at that byte offset. Lowercasing can
+widen a character ("İ" 2 → 3 bytes), so the cut could land inside a
+character and panic (Turkish names, for instance). `duplicates.rs`
+`split_artists` guarded only on total length, which misses one character
+widening while another narrows (Kelvin sign). All three now fold ASCII only
+(`to_ascii_lowercase`): every marker is ASCII, and ASCII folding never moves a
+byte offset. Item 59 fixed the same class in the YouTube import.
+
+The rest of the unwrap/expect/slice sites were checked one by one and are
+guarded (length checks before byte slices, ASCII `find` before string slices).
+Frontend: every `JSON.parse` is in a try, and every Tauri `listen` is unlistened.
+27 clippy style warnings auto-fixed (`is_multiple_of`, `repeat_n`, char-array
+patterns), with no behaviour change.
+
+Measured, not changed: on 600 random tracks from the owner's library,
+`file_info` + `read_tags` cost about 0.5 ms/file warm. A cold disk dominates
+(about 16 ms/file first read), so the backlog's "lazy `file_info`" would save
+well under a second on 4000 files. Left in the backlog.
+
+**Verification.** New tests `search_terms_survive_letters_that_widen_when_lowercased`
+and `split_artists_handles_letters_that_change_width_when_lowercased`. 299 Rust
++ 9 mcp + 494 Vitest pass, and tsc is clean.

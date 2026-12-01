@@ -84,7 +84,7 @@ pub fn sanitize_segment(s: &str) -> String {
 
 fn truncate_chars(s: &str, max: usize) -> String {
     let t: String = s.chars().take(max).collect();
-    t.trim_end_matches(|c: char| c == '.' || c == ' ').to_string()
+    t.trim_end_matches(['.', ' ']).to_string()
 }
 
 fn token_value(item: &OrganizeItem, token: &str, ext: &str, stem_fallback: &str) -> Option<String> {
@@ -130,7 +130,7 @@ pub fn render_pattern(pattern: &str, item: &OrganizeItem, root_len: usize) -> Re
     }
 
     let mut segments: Vec<String> = Vec::new();
-    for raw in pattern.split(|c| c == '/' || c == '\\') {
+    for raw in pattern.split(['/', '\\']) {
         let mut seg = String::new();
         let mut rest = raw;
         while let Some(open) = rest.find('{') {
@@ -558,9 +558,8 @@ pub fn relocate_db(data_dir: &Path, cur: &Path, target: &Path, pointer: &str) ->
     let before = if cur.exists() { Some(verify_db(cur)?) } else { None };
     if cur.exists() {
         vacuum_into(cur, target)?;
-        let after = verify_db(target).map_err(|e| {
+        let after = verify_db(target).inspect_err(|_| {
             let _ = fs::remove_file(target);
-            e
         })?;
         if Some(after) != before {
             let _ = fs::remove_file(target);

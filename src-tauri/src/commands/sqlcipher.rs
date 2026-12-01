@@ -100,7 +100,7 @@ fn decrypt_page(keys: &Keys, page: &[u8], pgno: u32, out: &mut [u8]) -> Result<(
 pub fn decrypt_database(src: &Path, dst: &Path, passphrase: &str) -> Result<u32, String> {
     let f = File::open(src).map_err(|e| format!("Couldn't open {}: {e}", src.display()))?;
     let len = f.metadata().map_err(|e| e.to_string())?.len() as usize;
-    if len < PAGE_SIZE || len % PAGE_SIZE != 0 {
+    if len < PAGE_SIZE || !len.is_multiple_of(PAGE_SIZE) {
         return Err("Not a SQLCipher 4 database (size isn't a whole number of 4096-byte pages)".into());
     }
     let mut r = BufReader::with_capacity(1 << 20, f);
@@ -179,7 +179,7 @@ fn encrypt_page(keys: &Keys, plain: &[u8], pgno: u32, salt: &[u8; SALT_LEN], out
 pub fn encrypt_database(plain: &Path, dst: &Path, passphrase: &str, salt: [u8; SALT_LEN]) -> Result<u32, String> {
     let f = File::open(plain).map_err(|e| format!("Couldn't open {}: {e}", plain.display()))?;
     let len = f.metadata().map_err(|e| e.to_string())?.len() as usize;
-    if len < PAGE_SIZE || len % PAGE_SIZE != 0 {
+    if len < PAGE_SIZE || !len.is_multiple_of(PAGE_SIZE) {
         return Err("Not a 4096-byte-page SQLite database".into());
     }
     let mut r = BufReader::with_capacity(1 << 20, f);

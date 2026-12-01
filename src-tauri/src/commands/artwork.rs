@@ -1337,8 +1337,8 @@ mod tests {
             if dx * dx + dy * dy < 0.05 {
                 v = 255 - v;
             }
-            if ((fy * (4 + seed % 4) as f32) as u32) % 2 == 0 && fx > 0.6 {
-                v = v / 2;
+            if ((fy * (4 + seed % 4) as f32) as u32).is_multiple_of(2) && fx > 0.6 {
+                v /= 2;
             }
             *p = Rgb([v, (fy * 255.0) as u8, 255 - v]);
         }

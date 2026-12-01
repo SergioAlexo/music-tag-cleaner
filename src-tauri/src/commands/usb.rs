@@ -584,7 +584,7 @@ impl<T: Read + Write + Seek> Write for SectorAligned<T> {
 
         // Starting on a sector boundary means no read-modify-write is needed,
         // so the run can be buffered as-is.
-        if self.pos % SECTOR == 0 {
+        if self.pos.is_multiple_of(SECTOR) {
             self.buf_start = self.pos;
             let n = buf.len().min(WRITE_BUFFER);
             self.buf.extend_from_slice(&buf[..n]);
@@ -982,7 +982,7 @@ pub async fn format_drive_fat32(
     } else {
         drive.label.trim().to_string()
     };
-    if confirm.trim().to_ascii_uppercase() != expected.to_ascii_uppercase() {
+    if !confirm.trim().eq_ignore_ascii_case(&expected) {
         return Err(format!(
             "Type {expected:?} exactly to confirm — that is what {}: is called right now",
             drive.letter

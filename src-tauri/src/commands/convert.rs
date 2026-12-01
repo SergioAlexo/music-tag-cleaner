@@ -116,7 +116,7 @@ fn dst_path(src: &Path, ext: &str, subfolder: bool) -> PathBuf {
     if subfolder {
         dir = dir.join("converted");
     }
-    let mut name = std::ffi::OsString::from(stem);
+    let mut name = stem;
     name.push(".");
     name.push(ext);
     dir.join(name)

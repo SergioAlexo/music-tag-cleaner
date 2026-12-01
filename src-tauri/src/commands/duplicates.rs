@@ -866,7 +866,7 @@ fn classify_pair_real(
     let duration_diff = (a.duration_secs - b.duration_secs).abs();
 
     let same_length = real_durations
-        .map_or(true, |(ra, rb)| (ra - rb).abs() <= ra.max(rb) * 0.05 + 1.0);
+        .is_none_or(|(ra, rb)| (ra - rb).abs() <= ra.max(rb) * 0.05 + 1.0);
     // The analysed window is capped in *samples*, not seconds, so the same
     // song at 48 kHz is analysed for ~110 s and at 44.1 kHz for 120 s - a
     // "9.7 s difference" that made a re-encoded copy of the same recording an
@@ -1232,10 +1232,11 @@ fn split_artists(s: &str) -> Vec<String> {
         parts = parts
             .into_iter()
             .flat_map(|p| {
-                let lower = p.to_lowercase();
-                // Byte offsets of the lowercase copy only line up when casing
-                // didn't change any char's width.
-                if lower.len() != p.len() || !lower.contains(sep) {
+                // ASCII folding keeps every byte offset of `p` (full
+                // lowercasing can widen one char and narrow another), and
+                // every separator is ASCII apart from the caseless "×".
+                let lower = p.to_ascii_lowercase();
+                if !lower.contains(sep) {
                     return vec![p];
                 }
                 let mut out = Vec::new();
@@ -1362,7 +1363,7 @@ fn read_meta(path: &str) -> TrackMeta {
         .ok();
     let (artist, title, dur) = match &parsed {
         Some(tf) => {
-            let tag = crate::commands::files::main_tag(&tf);
+            let tag = crate::commands::files::main_tag(tf);
             let d = tf.properties().duration().as_secs_f64();
             (
                 tag.and_then(|t| t.artist().map(|s| s.to_string())),
@@ -1677,6 +1678,14 @@ pub async fn scan_duplicates(app: AppHandle, paths: Vec<String>) -> Result<Vec<D
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn split_artists_handles_letters_that_change_width_when_lowercased() {
+        // "\u{130}" widens and the Kelvin sign "\u{212A}" narrows, so the
+        // total length can match while the offsets in between do not.
+        assert_eq!(split_artists("\u{130}\u{212A} & Partner"), vec![compact("\u{130}\u{212A}"), compact("Partner")]);
+        assert_eq!(split_artists("A FEAT. B"), vec![compact("A"), compact("B")]);
+    }
 
     /// Diagnostic for a specific real-file false positive: prints exactly
     /// where the "match" lands in each file (timestamps, item count, score)
