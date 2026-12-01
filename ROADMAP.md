@@ -3530,7 +3530,7 @@ and `split_artists_handles_letters_that_change_width_when_lowercased`. 299 Rust
 
 ### 88. Bug-fix pass: Restore with URL frames, locked-file moves, history jumps, search speed — v0.25.2
 
-**On the `bugfix-pass` branch, not released.** A sweep of the tag layer,
+**Written on the `bugfix-pass` branch 2026-11-26, merged and released in v0.25.2.** A sweep of the tag layer,
 file moves, history, search, the YouTube fetch, AI parsing, exports and
 smart rules. One commit per fix, each with a regression test except where
 noted.
