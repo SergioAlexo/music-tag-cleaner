@@ -3687,7 +3687,7 @@ because it waited 183 days.
 cases in `version_is_stale_…`; `cargo test ytmusic` 25 passed. tsc clean,
 vitest 514 passed.
 
-### 91. Matcher: DJ-pool edit labels, bracketed subtitles
+### 91. Matcher: DJ-pool edit labels, bracketed subtitles — v0.27.0
 
 **What.** Replayed the matcher over the owner's real library (4,520 tracks)
 and all 9 saved import sessions, scoring it against the files picked by hand
@@ -3715,7 +3715,7 @@ learned matches (89) cover. 5 entries had no metadata: YouTube reports
 those videos unavailable in the owner's region. vitest 519 passed (5 new
 in `ytMatch.test.ts`), tsc clean.
 
-### 92. Hebrew ⇄ Latin button
+### 92. Hebrew ⇄ Latin button — v0.27.0
 
 **What/why.** The owner wanted the Cyrillic ⇄ Latin button for Hebrew too.
 Their library has 98 Israeli tracks (genre `ISR…`), almost all already tagged
@@ -3751,7 +3751,7 @@ ticked, 2 guessed titles unticked, nothing else touched. Not click-tested in
 the app yet.
 
 
-### 93. AI Clean no longer transliterates
+### 93. AI Clean no longer transliterates — v0.27.0
 
 **What.** The "Foreign alphabets" checkboxes in Settings → AI are gone, and
 AI Clean's prompt now always says to keep every non-Latin script exactly as
@@ -3774,7 +3774,7 @@ the `transliterate_scripts` argument is removed from `ai_clean_batch`,
 `npm run build` clean.
 
 
-### 94. More scripts ⇄ Latin: Japanese, Chinese, Korean, Georgian, Armenian
+### 94. More scripts ⇄ Latin: Japanese, Chinese, Korean, Georgian, Armenian — v0.27.0
 
 **What.** A third button next to Cyrillic ⇄ Latin and Hebrew ⇄ Latin, with
 the same settings, name list, search alias and preview. All in code
@@ -3806,7 +3806,7 @@ keeping kanji unticked and Chinese ticked); vitest 542 passed; `npm run build`
 clean. Not click-tested in the app.
 
 
-### 95. Greek, Hindi, Arabic/Persian, Thai, more Cyrillic, and a kanji dictionary
+### 95. Greek, Hindi, Arabic/Persian, Thai, more Cyrillic, and a kanji dictionary — v0.27.0
 
 **What.**
 - **Cyrillic ⇄ Latin** now tells Belarusian (ў, і with ы/э), Serbian (ђ ћ,
