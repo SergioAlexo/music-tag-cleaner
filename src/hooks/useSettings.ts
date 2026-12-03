@@ -79,7 +79,6 @@ export const DEFAULT_SETTINGS: Settings = {
   trackIdDigits: 6,
   strictFilenames: true,
   clearFields: ["album"],
-  transliterateScripts: [],
   cyrLatinNames: [],
   cyrLatinAliasField: "originalArtist",
   cyrLatinConvertArtist: true,

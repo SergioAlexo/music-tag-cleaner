@@ -20,25 +20,12 @@ fn emit_usage(app: &AppHandle, model: &str, v: &Value, tracks: usize) {
     );
 }
 
-/// Non-Latin writing systems the user can opt into transliterating. Names
-/// must match what the frontend's TRANSLITERATE_SCRIPTS list sends.
-const SCRIPTS: &[&str] = &["Cyrillic", "Hebrew", "Arabic", "Greek", "Chinese/Japanese/Korean"];
-
-fn script_rules(transliterate: &[String]) -> String {
-    SCRIPTS
-        .iter()
-        .map(|name| {
-            let wants_transliteration = transliterate.iter().any(|s| s.eq_ignore_ascii_case(name));
-            let instruction = if wants_transliteration {
-                "transliterate it phonetically into Latin letters (romanize how it sounds — do not translate the meaning)"
-            } else {
-                "keep it exactly as written — do not transliterate or translate it"
-            };
-            format!("   - {name}: {instruction}")
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
+/// AI Clean never changes a name's alphabet. Romanizing used to be an opt-in
+/// rule here, but models spelled the same artist differently from batch to
+/// batch and ignored official Latin names; the Cyrillic ⇄ Latin and Hebrew ⇄
+/// Latin buttons (`src/lib/cyrillicLatin.ts`) do it in code instead, with the
+/// owner's name list first and a preview.
+const SCRIPT_RULE: &str = "SCRIPTS: Keep every non-Latin script (Cyrillic, Hebrew, Arabic, Greek, Chinese, Japanese, Korean, …) in Artist and Title exactly as written. Never transliterate, romanize or translate a name, and never replace one alphabet with another.";
 
 /// Fields AI Clean can be asked to return, in prompt order. "album" is opt-in;
 /// the first four are the long-standing default. Must match `AI_CLEAN_FIELDS`
@@ -108,15 +95,13 @@ const GENRE_RULE: &str = "GENRE: Normalize to a standard single genre. Use commo
 
 const ALBUM_RULE: &str = "ALBUM: Return the name of the original album, EP or single the song was first released on — not a compilation, DJ-pool pack, or \"Various Artists\" collection. Use your music knowledge. If the existing album is already right keep it; if you are not certain, return an empty string \"\".";
 
-/// Builds the exact prompt sent to the model. `transliterate` lists the
-/// scripts (from `SCRIPTS`) the user wants romanized instead of preserved;
-/// `fields` (already through `clean_fields`) are the only ones the model is
+/// Builds the exact prompt sent to the model. `fields` (already through `clean_fields`) are the only ones the model is
 /// asked to return — a "year only" run carries no artist/title rules, so the
 /// model can't "helpfully" rewrite fields nobody asked about. Also used
 /// verbatim by `ai_preview_prompt` so the Settings UI can show the user
 /// precisely what will be sent, never a hand-written summary that could
 /// drift out of sync.
-fn build_system_prompt(transliterate: &[String], fields: &[&str]) -> String {
+fn build_system_prompt(fields: &[&str]) -> String {
     let has = |f: &str| fields.contains(&f);
     let mut rules: Vec<String> = Vec::new();
     if has("artist") {
@@ -142,10 +127,7 @@ fn build_system_prompt(transliterate: &[String], fields: &[&str]) -> String {
         "Return ONLY these fields: {returned}. Every other field in the track list (and the filename) is there to help you identify the song — do not return it and do not change it."
     ));
     if names_edited {
-        rules.push(format!(
-            "SCRIPTS: Apply this per writing system, to both Artist and Title:\n{}\n   Any other non-Latin script not listed above: keep it exactly as written.",
-            script_rules(transliterate)
-        ));
+        rules.push(SCRIPT_RULE.to_string());
         rules.push("For mashups (two songs blended together), keep the mashup creator as the artist and format the title as: \"Song1 N Song2\"".to_string());
         rules.push("FILENAME FALLBACK: Every track includes a \"filename\" field. When the artist or title is empty, missing, or clearly junk, derive them from the filename — filenames are usually \"Artist - Title\" or \"Artist - Title (Mix)\". Apply all the cleaning rules above to values you take from the filename. If, after using both the metadata AND the filename, you still cannot determine the artist or the title, return an empty string \"\" for that field (do not guess a random value).".to_string());
     } else {
@@ -181,22 +163,21 @@ fn build_system_prompt(transliterate: &[String], fields: &[&str]) -> String {
 }
 
 /// Returns the exact prompt `ai_clean_batch` would send for the given
-/// transliteration choices and fields, without needing a track list — used by
+/// fields, without needing a track list — used by
 /// the Settings UI's "What does AI Clean do?" viewer.
 #[tauri::command]
-pub fn ai_preview_prompt(transliterate_scripts: Vec<String>, fields: Option<Vec<String>>) -> String {
-    build_system_prompt(&transliterate_scripts, &clean_fields(fields.as_deref()))
+pub fn ai_preview_prompt(fields: Option<Vec<String>>) -> String {
+    build_system_prompt(&clean_fields(fields.as_deref()))
 }
 
 /// The complete prompt — the rules above plus the track list — that
 /// `ai_clean_batch` posts to Ollama.
 pub(crate) fn build_clean_prompt(
     tracks: &[TrackInput],
-    transliterate: &[String],
     fields: Option<&[String]>,
 ) -> Result<String, String> {
     let track_list = serde_json::to_string_pretty(tracks).map_err(|e| e.to_string())?;
-    let system_prompt = build_system_prompt(transliterate, &clean_fields(fields));
+    let system_prompt = build_system_prompt(&clean_fields(fields));
     Ok(format!("{system_prompt}\n\nTrack list to clean:\n{track_list}"))
 }
 
@@ -207,10 +188,9 @@ pub(crate) fn build_clean_prompt(
 #[tauri::command]
 pub fn ai_clean_prompt(
     tracks: Vec<TrackInput>,
-    transliterate_scripts: Vec<String>,
     fields: Option<Vec<String>>,
 ) -> Result<String, String> {
-    build_clean_prompt(&tracks, &transliterate_scripts, fields.as_deref())
+    build_clean_prompt(&tracks, fields.as_deref())
 }
 
 /// Manual mode: parses a response the user pasted back from an outside AI
@@ -280,11 +260,10 @@ pub async fn ai_clean_batch(
     url: String,
     model: String,
     tracks: Vec<TrackInput>,
-    transliterate_scripts: Vec<String>,
     fields: Option<Vec<String>>,
 ) -> Result<Vec<CleanedTrack>, String> {
     let track_count = tracks.len();
-    let prompt = build_clean_prompt(&tracks, &transliterate_scripts, fields.as_deref())?;
+    let prompt = build_clean_prompt(&tracks, fields.as_deref())?;
     let body = json!({
         "model": model,
         "prompt": prompt,

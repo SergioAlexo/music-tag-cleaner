@@ -3749,3 +3749,26 @@ then Latin titles and file names for what's left.
 Dry run on the owner's 98 Israeli tracks from the library index: 67 aliases
 ticked, 2 guessed titles unticked, nothing else touched. Not click-tested in
 the app yet.
+
+
+### 93. AI Clean no longer transliterates
+
+**What.** The "Foreign alphabets" checkboxes in Settings → AI are gone, and
+AI Clean's prompt now always says to keep every non-Latin script exactly as
+written ("never transliterate, romanize or translate a name"). Writing names
+in Latin letters is done only in code, by the Cyrillic ⇄ Latin and Hebrew ⇄
+Latin buttons.
+
+**Why.** The owner wants one spelling per artist. A model romanized the same
+name differently from batch to batch and ignored official Latin names; the
+code path uses the name list first, is repeatable, and shows a preview.
+
+**How.** `ai.rs`: `SCRIPTS`/`script_rules` replaced by a fixed `SCRIPT_RULE`;
+the `transliterate_scripts` argument is removed from `ai_clean_batch`,
+`claude_clean_batch`, `codex_clean_batch`, `ai_clean_prompt` and
+`ai_preview_prompt`. TS: `transliterateScripts` setting and
+`TRANSLITERATE_SCRIPTS` removed (an old saved value is just an unused key).
+
+**Verification.** `cargo test ai_tests` 11 passed (new
+`clean_prompt_never_asks_to_transliterate`); vitest 529 passed;
+`npm run build` clean.

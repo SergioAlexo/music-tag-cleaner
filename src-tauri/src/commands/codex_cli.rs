@@ -340,11 +340,10 @@ async fn run_blocking(prompt: String, model: Option<String>, limit: Duration) ->
 #[tauri::command]
 pub async fn codex_clean_batch(
     tracks: Vec<TrackInput>,
-    transliterate_scripts: Vec<String>,
     fields: Option<Vec<String>>,
     model: Option<String>,
 ) -> Result<Vec<CleanedTrack>, String> {
-    let prompt = ai::build_clean_prompt(&tracks, &transliterate_scripts, fields.as_deref())?;
+    let prompt = ai::build_clean_prompt(&tracks, fields.as_deref())?;
     let text = run_blocking(prompt, model, batch_timeout(tracks.len())).await?;
     ai::parse_cleaned(&text)
 }

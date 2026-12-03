@@ -37,7 +37,6 @@ import {
   DJ_APP_RATING_SCALE,
   FIELD_LABELS,
   recommendedBackupField,
-  TRANSLITERATE_SCRIPTS,
 } from "../types";
 import { migrate, mergeWithDefaults, CURRENT_SETTINGS_VERSION, DEFAULT_SETTINGS } from "../hooks/useSettings";
 import { STANDARDIZE_FIELDS } from "../hooks/useTags";
@@ -791,7 +790,6 @@ export function SettingsPage({
     setPromptLoading(true);
     try {
       const text = await invoke<string>("ai_preview_prompt", {
-        transliterateScripts: settings.transliterateScripts,
         fields: settings.aiCleanFields,
       });
       setPromptText(text);
@@ -801,14 +799,6 @@ export function SettingsPage({
       setPromptLoading(false);
     }
   };
-
-  const toggleScript = (id: string) =>
-    set(
-      "transliterateScripts",
-      settings.transliterateScripts.includes(id)
-        ? settings.transliterateScripts.filter((s) => s !== id)
-        : [...settings.transliterateScripts, id],
-    );
 
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
     onUpdate((prev) => ({ ...prev, [key]: value }));
@@ -1238,23 +1228,10 @@ export function SettingsPage({
           <div className="border-t py-3">
             <div className="mb-1 text-sm font-medium">Foreign alphabets</div>
             <p className="mb-2 text-xs text-muted-foreground">
-              For scripts you check here, AI Clean transliterates Artist/Title into Latin letters
-              (phonetic spelling) instead of keeping the original script — handy if you can't read
-              it yourself. Unchecked scripts are always preserved exactly as written.
+              AI Clean always keeps Cyrillic, Hebrew and every other alphabet exactly as written.
+              To write names in Latin letters, use the Cyrillic ⇄ Latin and Hebrew ⇄ Latin buttons:
+              they use your name list in the Cyrillic / Hebrew ⇄ Latin card and show a preview first.
             </p>
-            <div className="flex flex-wrap gap-x-6 gap-y-1">
-              {TRANSLITERATE_SCRIPTS.map((s) => (
-                <label key={s.id} className="flex items-center gap-2 text-sm" title={s.hint}>
-                  <input
-                    type="checkbox"
-                    className="accent-[var(--primary)]"
-                    checked={settings.transliterateScripts.includes(s.id)}
-                    onChange={() => toggleScript(s.id)}
-                  />
-                  {s.label}
-                </label>
-              ))}
-            </div>
           </div>
         </div>
       </Card>

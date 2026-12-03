@@ -223,14 +223,12 @@ export function useAI() {
           settings.aiBackend === "codex"
             ? await invoke<CleanedTrack[]>("codex_clean_batch", {
                 tracks: batch,
-                transliterateScripts: settings.transliterateScripts,
                 fields: asked,
                 model: settings.codexModel || null,
               })
             : settings.aiBackend === "claude"
             ? await invoke<CleanedTrack[]>("claude_clean_batch", {
                 tracks: batch,
-                transliterateScripts: settings.transliterateScripts,
                 fields: asked,
                 model: settings.claudeTasks.clean.model || null,
                 effort: settings.claudeTasks.clean.effort || null,
@@ -239,7 +237,6 @@ export function useAI() {
                 url: settings.ollamaUrl,
                 model,
                 tracks: batch,
-                transliterateScripts: settings.transliterateScripts,
                 fields: asked,
               });
       } catch (e) {

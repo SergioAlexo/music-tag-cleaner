@@ -358,11 +358,6 @@ export interface Settings {
   /** Fields the "Clear Fields" action empties. */
   clearFields: string[];
   /**
-   * Non-Latin scripts (from TRANSLITERATE_SCRIPTS) that AI Clean should
-   * romanize to Latin letters instead of preserving as-is.
-   */
-  transliterateScripts: string[];
-  /**
    * "Cyrillic ⇄ Latin" (lib/cyrillicLatin.ts): the owner's own official-name
    * entries, added to and overriding the built-in list. Also used by Rename
    * to Standard, which always writes file names in Latin.
@@ -445,15 +440,6 @@ export function normalizeAiCleanFields(fields: unknown): AiCleanField[] {
   const list = Array.isArray(fields) ? fields : [];
   return AI_CLEAN_FIELDS.filter((f) => list.includes(f));
 }
-
-/** Non-Latin scripts AI Clean can optionally transliterate — must match SCRIPTS in ai.rs. */
-export const TRANSLITERATE_SCRIPTS = [
-  { id: "Cyrillic", label: "Cyrillic", hint: "Russian, Ukrainian, Bulgarian, Serbian…" },
-  { id: "Hebrew", label: "Hebrew", hint: "" },
-  { id: "Arabic", label: "Arabic", hint: "" },
-  { id: "Greek", label: "Greek", hint: "" },
-  { id: "Chinese/Japanese/Korean", label: "Chinese / Japanese / Korean", hint: "" },
-] as const;
 
 export type PreviewMode =
   | "ai"

@@ -18,20 +18,18 @@ fn track(index: u32, artist: &str, title: &str) -> TrackInput {
 
 #[test]
 fn clean_prompt_carries_the_rules_and_the_track_list() {
-    let prompt = ai_clean_prompt(vec![track(1, "Bad Bunny", "Tití Me Preguntó")], vec![], None).unwrap();
+    let prompt = ai_clean_prompt(vec![track(1, "Bad Bunny", "Tití Me Preguntó")], None).unwrap();
     assert!(prompt.contains("music metadata cleanup expert"));
     assert!(prompt.contains("Track list to clean:"));
     assert!(prompt.contains("Tití Me Preguntó"));
-    // Scripts not opted into stay as written.
-    assert!(prompt.contains("Cyrillic: keep it exactly as written"));
 }
 
 #[test]
-fn clean_prompt_honours_transliteration_choices() {
-    let prompt =
-        ai_clean_prompt(vec![track(1, "Кино", "Группа крови")], vec!["Cyrillic".into()], None).unwrap();
-    assert!(prompt.contains("Cyrillic: transliterate it phonetically"));
-    assert!(prompt.contains("Hebrew: keep it exactly as written"));
+fn clean_prompt_never_asks_to_transliterate() {
+    // Romanizing is done in code (Cyrillic/Hebrew ⇄ Latin), never by the model.
+    let prompt = ai_clean_prompt(vec![track(1, "Кино", "Группа крови")], None).unwrap();
+    assert!(prompt.contains("Never transliterate, romanize or translate"));
+    assert!(!prompt.contains("phonetically"));
 }
 
 #[test]
@@ -87,7 +85,7 @@ fn rejects_an_answer_with_no_json_in_it() {
 #[test]
 fn a_year_only_prompt_asks_for_nothing_else() {
     let prompt =
-        ai_clean_prompt(vec![track(1, "Daft Punk", "One More Time")], vec![], Some(vec!["year".into()])).unwrap();
+        ai_clean_prompt(vec![track(1, "Daft Punk", "One More Time")], Some(vec!["year".into()])).unwrap();
     assert!(prompt.contains("YEAR: Return the year the ORIGINAL SONG was first released"));
     assert!(prompt.contains("Return ONLY these fields: YEAR."));
     assert!(prompt.contains("\"year\": \"YYYY\""));
@@ -102,8 +100,8 @@ fn a_year_only_prompt_asks_for_nothing_else() {
 
 #[test]
 fn no_or_unknown_fields_fall_back_to_the_default_four() {
-    let default = ai_clean_prompt(vec![track(1, "A", "B")], vec![], None).unwrap();
-    let junk = ai_clean_prompt(vec![track(1, "A", "B")], vec![], Some(vec!["albumArtist".into()])).unwrap();
+    let default = ai_clean_prompt(vec![track(1, "A", "B")], None).unwrap();
+    let junk = ai_clean_prompt(vec![track(1, "A", "B")], Some(vec!["albumArtist".into()])).unwrap();
     assert_eq!(default, junk);
     assert!(default.contains("Return ONLY these fields: ARTIST, TITLE, YEAR, GENRE."));
     assert!(!default.contains("ALBUM: Return"));
@@ -112,7 +110,7 @@ fn no_or_unknown_fields_fall_back_to_the_default_four() {
 #[test]
 fn album_is_returned_only_when_asked_for() {
     let prompt =
-        ai_clean_prompt(vec![track(1, "A", "B")], vec![], Some(vec!["album".into(), "year".into()])).unwrap();
+        ai_clean_prompt(vec![track(1, "A", "B")], Some(vec!["album".into(), "year".into()])).unwrap();
     assert!(prompt.contains("ALBUM: Return"));
     assert!(prompt.contains("Return ONLY these fields: YEAR, ALBUM."));
     let out = ai_parse_clean_response(r#"[{"index":1,"year":"2001","album":"Discovery"}]"#.into()).unwrap();
@@ -124,7 +122,7 @@ fn album_is_returned_only_when_asked_for() {
 /// get the original song's year (v0.22.1).
 #[test]
 fn year_rule_asks_for_the_original_song_not_this_version() {
-    let prompt = ai_clean_prompt(vec![track(1, "David Guetta", "Forever Young")], vec![], Some(vec!["year".into()])).unwrap();
+    let prompt = ai_clean_prompt(vec![track(1, "David Guetta", "Forever Young")], Some(vec!["year".into()])).unwrap();
     assert!(prompt.contains("Remixes, edits"));
     assert!(prompt.contains("Covers, re-sings"));
     assert!(prompt.contains("Alphaville"));
@@ -159,6 +157,6 @@ fn print_year_prompt() {
     let fields: Vec<String> = std::env::var("MTC_FIELDS")
         .map(|f| f.split(',').map(str::to_string).collect())
         .unwrap_or_else(|_| vec!["year".into()]);
-    let prompt = ai_clean_prompt(tracks, vec![], Some(fields)).unwrap();
+    let prompt = ai_clean_prompt(tracks, Some(fields)).unwrap();
     std::fs::write(std::env::var("MTC_PROMPT_OUT").unwrap(), prompt).unwrap();
 }

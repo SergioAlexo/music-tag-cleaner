@@ -2939,7 +2939,6 @@ This rewrites the ${meta.singular} tag on ${
         <ManualAIDialog
           paths={manual.paths}
           tags={manual.map}
-          transliterateScripts={settings.transliterateScripts}
           fields={modelFields(manual.options.fields ?? settings.aiCleanFields)}
           chunkSize={settings.manualChunkSize}
           onChunkSizeChange={(size) => void update((prev) => ({ ...prev, manualChunkSize: size }))}
