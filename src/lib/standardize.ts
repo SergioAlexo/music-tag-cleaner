@@ -277,10 +277,12 @@ let defaultMaps: NameMaps | null = null;
  * parts are dropped, so a missing artist or uid doesn't leave a stray
  * separator.
  *
- * Cyrillic is always written in Latin letters first (the owner's rule since
- * v0.25: file names are strictly Latin), using the artist's official spelling
- * when it is known ("Скриптонит" → "Scriptonite"). The tags themselves keep
- * whatever script they are in; only the file name changes.
+ * Cyrillic and Hebrew are always written in Latin letters first (the owner's
+ * rule since v0.25: file names are strictly Latin), using the official
+ * spelling from the name list when it is known ("Скриптонит" → "Scriptonite",
+ * "מזל" → "Mazal"). Hebrew not in the list gets the same vowel guess as the
+ * Hebrew ⇄ Latin button — better than the dashes it used to become. The tags
+ * themselves keep whatever script they are in; only the file name changes.
  */
 export function buildRenameStem(
   artist: string | undefined,
@@ -292,7 +294,7 @@ export function buildRenameStem(
   const sanitize = strict ? sanitizeForFilenameStrict : sanitizeForFilename;
   const maps = hints.maps ?? (defaultMaps ??= mergedNameMaps(undefined));
   const latinArtist = artist ? artistToLatin(artist, maps, hints.genre, hints.language) : artist;
-  const latinTitle = title ? textToLatin(title, hints.genre, hints.language) : title;
+  const latinTitle = title ? textToLatin(title, hints.genre, hints.language, maps) : title;
   const parts = [latinArtist, latinTitle, uid]
     .map((p) => sanitize((p ?? "").trim()))
     .filter((p) => p.length > 0);

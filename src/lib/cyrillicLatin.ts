@@ -24,14 +24,25 @@
  * two spellings depending on which language it was detected as. Russian is a
  * plain BGN-style scheme.
  *
+ * Hebrew works the same way (ROADMAP 91): its own "Hebrew ⇄ Latin" button, the
+ * same settings, alias and name list. Hebrew is written without vowels, so a
+ * name list matters far more than for Cyrillic: a listed spelling is exact, a
+ * text with vowel points (niqqud) romanizes exactly, and anything else gets a
+ * readable *guess* that the preview offers unticked, to check and edit first.
+ *
  * No React or Tauri imports, so it is unit-testable.
  */
 import type { PendingChange, TagData } from "../types";
 
+/** One official spelling. `cyrillic` holds the non-Latin name — Cyrillic or
+ * Hebrew; the field keeps its first name so saved settings still load. */
 export interface NamePair {
   cyrillic: string;
   latin: string;
 }
+
+/** The scripts this module converts. Each toolbar button handles one. */
+export type ScriptKind = "cyrillic" | "hebrew";
 
 export type CyrLang = "ru" | "uk";
 
@@ -41,6 +52,22 @@ const RU_ONLY = /[ыэёъЫЭЁЪ]/u;
 
 export function hasCyrillic(value: string | undefined | null): boolean {
   return !!value && CYRILLIC.test(value);
+}
+
+const HEBREW = /\p{Script=Hebrew}/u;
+
+export function hasHebrew(value: string | undefined | null): boolean {
+  return !!value && HEBREW.test(value);
+}
+
+/** Holds Cyrillic or Hebrew letters. */
+export function hasNonLatin(value: string | undefined | null): boolean {
+  return hasCyrillic(value) || hasHebrew(value);
+}
+
+/** True when `value` holds letters of any of `kinds`. */
+export function hasScript(value: string | undefined | null, kinds: readonly ScriptKind[]): boolean {
+  return kinds.some((k) => (k === "cyrillic" ? hasCyrillic(value) : hasHebrew(value)));
 }
 
 /**
@@ -108,6 +135,158 @@ export function transliterate(text: string, lang: CyrLang): string {
   return out.replace(/\s+/g, " ").trim();
 }
 
+/*
+ * ── Hebrew ────────────────────────────────────────────────────────────────
+ *
+ * Israeli romanization as the owner's library writes it ("Tzamud Tzamud",
+ * "Pachad Elohim", "Machshavot Tovot"): ח and soft כ are "ch", צ is "tz", ש is
+ * "sh" (s with a sin dot), soft ב/פ are v/f, and the geresh letters ג׳ ז׳ צ׳ ת׳
+ * are j, zh, ch, th.
+ *
+ * With vowel points every syllable is known. Without them — nearly every tag —
+ * ו and י are read as vowels inside a word, א/ע/final ה carry an "a", and an
+ * "a" is put between two consonants with nothing between them, which is
+ * Hebrew's commonest vowel: "מזל" → "Mazal", "גולן" → "Golan", "נועה" → "Noa".
+ * Right often enough to read and to search, not to trust: such rows start
+ * unticked in the preview (see `hebrewIsGuess`).
+ */
+
+const HEB_POINT = /[\u05B0-\u05BC\u05C1\u05C2\u05C7]/;
+const HEB_VOWEL: Record<string, string> = {
+  "\u05B1": "e", "\u05B2": "a", "\u05B3": "o", "\u05B4": "i", "\u05B5": "e", "\u05B6": "e",
+  "\u05B7": "a", "\u05B8": "a", "\u05C7": "o", "\u05B9": "o", "\u05BA": "o", "\u05BB": "u",
+};
+const SHVA = "\u05B0";
+const DAGESH = "\u05BC";
+const SIN_DOT = "\u05C2";
+const GERESH = /[\u05F3'’`]/;
+
+/** Consonant spelling; `hard` = dagesh, or a word's first letter without points. */
+function hebConsonant(ch: string, hard: boolean, sin: boolean, geresh: boolean): string {
+  if (geresh) {
+    const g: Record<string, string> = { ג: "j", ז: "zh", צ: "ch", ץ: "ch", ת: "th", ח: "kh" };
+    if (g[ch]) return g[ch];
+  }
+  switch (ch) {
+    case "ב": return hard ? "b" : "v";
+    case "כ": return hard ? "k" : "ch";
+    case "פ": return hard ? "p" : "f";
+    case "ש": return sin ? "s" : "sh";
+  }
+  const m: Record<string, string> = {
+    ג: "g", ד: "d", ה: "h", ו: "v", ז: "z", ח: "ch", ט: "t", י: "y", ך: "ch", ל: "l", מ: "m", ם: "m",
+    נ: "n", ן: "n", ס: "s", ק: "k", ר: "r", ת: "t", ף: "f", צ: "tz", ץ: "tz",
+  };
+  return m[ch] ?? "";
+}
+
+interface HebLetter {
+  ch: string;
+  marks: string;
+  geresh: boolean;
+}
+
+function splitHebWord(word: string): HebLetter[] {
+  const out: HebLetter[] = [];
+  for (const c of word) {
+    if (HEB_POINT.test(c) || /[\u0591-\u05AF\u05BD\u05BF\u05C4\u05C5]/.test(c)) {
+      if (out.length) out[out.length - 1].marks += c;
+    } else if (GERESH.test(c) || c === "\u05F4") {
+      if (out.length) out[out.length - 1].geresh = true;
+    } else out.push({ ch: c, marks: "", geresh: false });
+  }
+  return out;
+}
+
+function pointedWord(letters: HebLetter[]): string {
+  let out = "";
+  letters.forEach((l, i) => {
+    const vowel = [...l.marks].map((m) => HEB_VOWEL[m]).find(Boolean);
+    const dagesh = l.marks.includes(DAGESH);
+    // ו with a holam or a lone dagesh (shuruk) is the vowel itself.
+    if (l.ch === "ו" && !vowel && dagesh && i > 0) return void (out += "u");
+    if (l.ch === "ו" && l.marks.includes("\u05B9") && i > 0) return void (out += "o");
+    // י after an i/e vowel, and an unpointed final ה, are silent vowel letters.
+    if (l.ch === "י" && !l.marks && i > 0) return;
+    if (l.ch === "ה" && !l.marks && i === letters.length - 1) return;
+    const c = l.ch === "א" || l.ch === "ע" ? "" : hebConsonant(l.ch, dagesh, l.marks.includes(SIN_DOT), l.geresh);
+    const v = vowel ?? (l.marks.includes(SHVA) && i === 0 ? "e" : "");
+    out += c + v;
+  });
+  return out;
+}
+
+function unpointedWord(letters: HebLetter[]): string {
+  // Each piece is a consonant ("c") or a vowel ("v"); vowels are filled in after.
+  const parts: { s: string; kind: "c" | "v" }[] = [];
+  const n = letters.length;
+  for (let i = 0; i < n; i++) {
+    const { ch, geresh } = letters[i];
+    const first = i === 0;
+    const last = i === n - 1;
+    const next = letters[i + 1]?.ch;
+    if (ch === "ו") {
+      if (next === "ו") {
+        parts.push({ s: "v", kind: "c" });
+        i++;
+      } else if (first) parts.push({ s: "ve", kind: "c" }); // the "and" prefix
+      else parts.push({ s: last && letters[i - 1]?.ch === "נ" ? "u" : "o", kind: "v" });
+      continue;
+    }
+    if (ch === "י") {
+      if (next === "י") {
+        parts.push({ s: first ? "y" : "ey", kind: "c" });
+        i++;
+      } else if (first) parts.push({ s: "y", kind: "c" });
+      else parts.push({ s: "i", kind: "v" });
+      continue;
+    }
+    if (ch === "א" || ch === "ע") {
+      // A silent carrier: "a" where no other vowel letter follows.
+      const nextIsVowel = next === "ו" || next === "י";
+      if (!nextIsVowel && (first || last)) parts.push({ s: "a", kind: "v" });
+      continue;
+    }
+    if (ch === "ה" && last && !first) {
+      parts.push({ s: "a", kind: "v" });
+      continue;
+    }
+    parts.push({ s: hebConsonant(ch, first, false, geresh), kind: "c" });
+  }
+  let out = "";
+  parts.forEach((p, i) => {
+    out += p.s;
+    const nx = parts[i + 1];
+    if (p.kind === "c" && nx?.kind === "c" && !p.s.endsWith("e") && !/^[aeiou]/.test(nx.s)) out += "a";
+  });
+  return out;
+}
+
+/** True when `text` holds Hebrew without vowel points — its Latin is a guess. */
+export function hebrewIsGuess(text: string): boolean {
+  if (!hasHebrew(text)) return false;
+  return text
+    .split(/[^\p{Script=Hebrew}\u05F3\u05F4'’]+/u)
+    .some((w) => w && HEBREW.test(w) && !HEB_POINT.test(w));
+}
+
+/**
+ * Romanizes the Hebrew words of `text`; everything else is kept. Each word
+ * starts with a capital, as the owner's tags do ("Tel Aviv BaLayla").
+ */
+export function hebrewToLatin(text: string): string {
+  return text
+    .normalize("NFC")
+    .replace(/[\p{Script=Hebrew}\u05F3\u05F4]+(?:['’`][\p{Script=Hebrew}]*)?/gu, (word) => {
+      const letters = splitHebWord(word);
+      const pointed = letters.some((l) => HEB_POINT.test(l.marks));
+      const latin = pointed ? pointedWord(letters) : unpointedWord(letters);
+      return latin ? latin[0].toUpperCase() + latin.slice(1) : "";
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /** Lookup key: same name regardless of case, Unicode form or spacing. */
 function key(name: string): string {
   return name.normalize("NFC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
@@ -143,14 +322,27 @@ export function mergedNameMaps(own: NamePair[] | undefined): NameMaps {
 /** Latin spelling of an artist: the official name if known, else transliterated. */
 export function artistToLatin(artist: string, maps: NameMaps, genre?: string, language?: string): string {
   const a = artist.normalize("NFC").trim();
-  if (!hasCyrillic(a)) return a;
-  return maps.toLatin.get(key(a)) ?? transliterate(a, detectCyrLang(a, genre, language));
+  if (!hasNonLatin(a)) return a;
+  return maps.toLatin.get(key(a)) ?? textToLatin(a, genre, language);
 }
 
-/** Any text (title, album…) in Latin letters. */
-export function textToLatin(text: string, genre?: string, language?: string): string {
-  const t = text.normalize("NFC").trim();
-  return hasCyrillic(t) ? transliterate(t, detectCyrLang(t, genre, language)) : t;
+/**
+ * Any text (title, album…) in Latin letters. With `maps`, a value that is in
+ * the name list as a whole is spelled the listed way — the only reliable
+ * source for Hebrew, and it lets the owner fix a title once for good.
+ */
+export function textToLatin(text: string, genre?: string, language?: string, maps?: NameMaps): string {
+  let t = text.normalize("NFC").trim();
+  const listed = maps?.toLatin.get(key(t));
+  if (listed) return listed;
+  if (hasCyrillic(t)) t = transliterate(t, detectCyrLang(t, genre, language));
+  if (hasHebrew(t)) t = hebrewToLatin(t);
+  return t;
+}
+
+/** A Hebrew value whose Latin isn't from the name list and has no vowel points. */
+function isGuess(value: string, maps: NameMaps): boolean {
+  return hebrewIsGuess(value) && !maps.toLatin.has(key(value));
 }
 
 const both = (latin: string, cyrillic: string | undefined) =>
@@ -168,23 +360,32 @@ export function buildSearchAlias(
   maps: NameMaps,
   genre?: string,
   language?: string,
+  scripts: readonly ScriptKind[] = ["cyrillic"],
 ): string | null {
   const a = (artist ?? "").normalize("NFC").trim();
   const t = (title ?? "").normalize("NFC").trim();
   let aPart: string;
   let added = false;
-  if (hasCyrillic(a)) {
+  if (hasScript(a, scripts)) {
     aPart = both(artistToLatin(a, maps, genre, language), a);
     added = true;
   } else {
-    const cyr = maps.toCyrillic.get(key(a));
-    aPart = both(a, cyr);
-    added = !!cyr && aPart !== a;
+    // A Latin-tagged artist whose original name is known, in this button's script.
+    const known = maps.toCyrillic.get(key(a));
+    const orig = known && hasScript(known, scripts) ? known : undefined;
+    aPart = both(a, orig);
+    added = !!orig && aPart !== a;
   }
   let tPart = t;
-  if (hasCyrillic(t)) {
-    tPart = both(textToLatin(t, genre, language), t);
+  if (hasScript(t, scripts)) {
+    tPart = both(textToLatin(t, genre, language, maps), t);
     added = true;
+  } else {
+    const known = maps.toCyrillic.get(key(t));
+    if (known && hasScript(known, scripts) && key(known) !== key(t)) {
+      tPart = both(t, known);
+      added = true;
+    }
   }
   if (!added) return null;
   return [aPart, tPart].filter(Boolean).join(" - ");
@@ -195,6 +396,8 @@ export const ALIAS_FIELDS = ["originalArtist", "album", "comment", "composer"] a
 export type AliasField = (typeof ALIAS_FIELDS)[number];
 
 export interface ScriptOptions {
+  /** Which script this run converts; Cyrillic when left out. */
+  scripts?: readonly ScriptKind[];
   /** Rewrite Cyrillic artist tags in Latin. */
   convertArtist: boolean;
   /** Rewrite Cyrillic titles in Latin too (on by default since settings v31, the owner's choice). */
@@ -235,20 +438,28 @@ export function buildScriptPreview(
       });
     const artist = t.artist ?? "";
     const title = t.title ?? "";
+    const scripts = o.scripts ?? ["cyrillic"];
     if (o.aliasField) {
-      const alias = buildSearchAlias(artist, title, o.maps, t.genre, t.language);
+      const alias = buildSearchAlias(artist, title, o.maps, t.genre, t.language, scripts);
       const before = (t[o.aliasField] ?? "").trim();
       if (alias && before !== alias) {
         const replaces = before !== "" && !looksLikeAlias(before);
         row(o.aliasField, t[o.aliasField] ?? "", alias, !replaces, replaces ? `search alias; replaces "${before}"` : "search alias");
       }
     }
-    if (o.convertArtist && hasCyrillic(artist)) {
-      const official = o.maps.toLatin.has(key(artist));
-      row("artist", artist, artistToLatin(artist, o.maps, t.genre, t.language), true, official ? "official spelling" : "transliterated");
+    // A Hebrew spelling guessed without vowels is offered, never applied
+    // unasked: edit it in the preview (or add it to the name list) and tick it.
+    const note = (value: string) =>
+      o.maps.toLatin.has(key(value))
+        ? "official spelling"
+        : isGuess(value, o.maps)
+          ? "guessed: Hebrew has no vowels — check, edit, then tick"
+          : "transliterated";
+    if (o.convertArtist && hasScript(artist, scripts)) {
+      row("artist", artist, artistToLatin(artist, o.maps, t.genre, t.language), !isGuess(artist, o.maps), note(artist));
     }
-    if (o.convertTitle && hasCyrillic(title)) {
-      row("title", title, textToLatin(title, t.genre, t.language), true, "transliterated");
+    if (o.convertTitle && hasScript(title, scripts)) {
+      row("title", title, textToLatin(title, t.genre, t.language, o.maps), !isGuess(title, o.maps), note(title));
     }
   }
   return rows;
@@ -256,7 +467,7 @@ export function buildScriptPreview(
 
 /** A value this feature wrote before ("X / Х - Y / У"), safe to refresh. */
 function looksLikeAlias(value: string): boolean {
-  return / \/ /.test(value) && hasCyrillic(value) && /[A-Za-z]/.test(value);
+  return / \/ /.test(value) && hasNonLatin(value) && /[A-Za-z]/.test(value);
 }
 
 /** "Кириллица = Latin" per line (the Settings text box). Blank and malformed lines are skipped. */
@@ -268,9 +479,9 @@ export function parseNamePairs(text: string): NamePair[] {
     const a = line.slice(0, i).trim();
     const b = line.slice(i + 1).trim();
     if (!a || !b) continue;
-    // Either order works: whichever side has Cyrillic is the Cyrillic name.
-    if (hasCyrillic(a) && !hasCyrillic(b)) out.push({ cyrillic: a, latin: b });
-    else if (hasCyrillic(b) && !hasCyrillic(a)) out.push({ cyrillic: b, latin: a });
+    // Either order works: whichever side has Cyrillic or Hebrew is the original.
+    if (hasNonLatin(a) && !hasNonLatin(b)) out.push({ cyrillic: a, latin: b });
+    else if (hasNonLatin(b) && !hasNonLatin(a)) out.push({ cyrillic: b, latin: a });
   }
   return out;
 }
@@ -473,6 +684,37 @@ Fiїnka|Fiinka
 Мияги & Эндшпиль|Miyagi & Endshpil
 Диджей Смэш|Dj Smash
 ГСПД|Gspd
+אגם בוחבוט|Agam Buhbut
+דודו אהרון|Dudu Aharon
+עדן אלנה|Eden Alene
+עדן חסון|Eden Hason
+עדן בן זקן|Eden Ben Zaken
+אליעד|Eliad
+גל מלכה|Gal Malka
+חיים משה|Haim Moshe
+הראל חצב|Harel Hazav
+כפיר צפריר|Kfir Tzafrir
+נס וסטילה|Ness Ve Stilla
+נס וסטילה|Ness N Stilla
+אופק אדנק|Ofek Adanek
+עומר אדם|Omer Adam
+ששון איפרם שאולוב|Sasson Iram Shaulov
+שחר סאול|Shahar Saul
+סטטיק|Static
+אייל גולן|Eyal Golan
+שרית חדד|Sarit Hadad
+נועה קירל|Noa Kirel
+עידן רייכל|Idan Raichel
+עידן עמדי|Idan Amedi
+קובי פרץ|Kobi Peretz
+משה פרץ|Moshe Peretz
+נדב גדג'|Nadav Guedj
+אנה זק|Anna Zak
+בני פרידמן|Benny Friedman
+רן דנקר|Ran Danker
+רוני דואני|Roni Duani
+נורוז|Noroz
+מזל|Mazal
 `;
 
 export const DEFAULT_NAME_PAIRS: NamePair[] = DEFAULT_PAIRS_TEXT.trim()

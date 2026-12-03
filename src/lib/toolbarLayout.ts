@@ -29,6 +29,7 @@ export const BUILTIN_TOOLBAR_ITEMS = [
   { id: "characters", label: "Characters" },
   { id: "removeChars", label: "Remove characters" },
   { id: "cyrLatin", label: "Cyrillic ⇄ Latin" },
+  { id: "hebLatin", label: "Hebrew ⇄ Latin" },
   { id: "clearFields", label: "Clear Fields" },
   { id: "sep3", label: "Divider" },
   { id: "generateIds", label: "Generate IDs" },
@@ -152,6 +153,11 @@ export const SEQUENCE_STEPS: Record<string, SequenceStepDef> = {
     preview: true,
     build: (paths) => ({ action: "tags.cyrLatin", params: { paths } }),
   },
+  hebLatin: {
+    label: "Hebrew ⇄ Latin",
+    preview: true,
+    build: (paths) => ({ action: "tags.hebLatin", params: { paths } }),
+  },
   clearFields: {
     label: "Clear Fields",
     preview: true,
@@ -224,8 +230,10 @@ export function labelFor(id: string, customs: CustomFeature[]): string {
 
 /**
  * Repairs a saved order: drops unknown / duplicate ids and deleted custom
- * features, and appends anything missing (a built-in added in a later version,
- * or a custom feature just created) at the end so it is never lost.
+ * features, and adds anything missing so it is never lost. A built-in added in
+ * a later version goes right after the item it follows by default (Hebrew ⇄
+ * Latin lands next to Cyrillic ⇄ Latin, not at the far end of the toolbar);
+ * a custom feature just created goes at the end.
  */
 export function normalizeToolbarOrder(order: unknown, customs: CustomFeature[]): string[] {
   const valid = new Set([...DEFAULT_TOOLBAR_ORDER, ...customs.map((c) => CUSTOM_PREFIX + c.id)]);
@@ -233,6 +241,12 @@ export function normalizeToolbarOrder(order: unknown, customs: CustomFeature[]):
   for (const id of Array.isArray(order) ? order : []) {
     if (typeof id === "string" && valid.has(id) && !out.includes(id)) out.push(id);
   }
+  DEFAULT_TOOLBAR_ORDER.forEach((id, i) => {
+    if (out.includes(id)) return;
+    const after = i > 0 ? out.indexOf(DEFAULT_TOOLBAR_ORDER[i - 1]) : -1;
+    if (after >= 0) out.splice(after + 1, 0, id);
+    else out.push(id);
+  });
   for (const id of valid) if (!out.includes(id)) out.push(id);
   return out;
 }

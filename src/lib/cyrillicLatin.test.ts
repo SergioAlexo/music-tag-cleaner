@@ -4,6 +4,9 @@ import {
   buildScriptPreview,
   buildSearchAlias,
   detectCyrLang,
+  hebrewIsGuess,
+  hebrewToLatin,
+  textToLatin,
   mergedNameMaps,
   parseNamePairs,
   transliterate,
@@ -113,5 +116,65 @@ describe("buildRenameStem writes Latin file names", () => {
     expect(buildRenameStem("Скриптонит", "Это Любовь", "000123", true, { genre: "RU" })).toBe("Scriptonite - Eto Lyubov - 000123");
     expect(buildRenameStem("Макс Корж", "Оптимист", undefined, false)).toBe("Max Korzh - Optimist");
     expect(buildRenameStem("Kazka", "Плакала", undefined, true, { genre: "UA" })).toBe("Kazka - Plakala");
+  });
+});
+
+describe("Hebrew", () => {
+  it("romanizes pointed Hebrew exactly", () => {
+    expect(hebrewToLatin("שָׁלוֹם")).toBe("Shalom");
+    expect(hebrewToLatin("תִּזָּהֲרִי מִמֶּנּוּ")).toBe("Tizahari Mimenu");
+  });
+
+  it("guesses unpointed Hebrew readably and says it is a guess", () => {
+    expect(hebrewToLatin("מזל")).toBe("Mazal");
+    expect(hebrewToLatin("נועה")).toBe("Noa");
+    expect(hebrewToLatin("ג'ונגל")).toMatch(/^J/);
+    expect(hebrewIsGuess("מזל")).toBe(true);
+    expect(hebrewIsGuess("מַזָּל")).toBe(false);
+    expect(hebrewIsGuess("Mazal")).toBe(false);
+  });
+
+  it("keeps Latin parts of a mixed value", () => {
+    expect(hebrewToLatin("Omer Adam- אודיה N Shrekdimc")).toMatch(/^Omer Adam- \S+ N Shrekdimc$/);
+  });
+
+  it("uses the name list first — the owner's library spellings", () => {
+    expect(artistToLatin("עומר אדם", maps)).toBe("Omer Adam");
+    expect(artistToLatin("נס וסטילה", maps)).toBe("Ness N Stilla");
+    expect(textToLatin("מזל", undefined, undefined, maps)).toBe("Mazal");
+  });
+
+  it("aliases a Latin-tagged Israeli artist with its Hebrew name", () => {
+    expect(buildSearchAlias("Omer Adam", "Tehom", maps, "ISR", undefined, ["hebrew"])).toBe("Omer Adam / עומר אדם - Tehom");
+    // The Cyrillic button leaves Hebrew alone, and the other way round.
+    expect(buildSearchAlias("Omer Adam", "Tehom", maps, "ISR")).toBeNull();
+    expect(buildSearchAlias("Max Barskih", "Tumany", maps, "UA", undefined, ["hebrew"])).toBeNull();
+  });
+
+  it("previews a guessed title unticked, a listed artist ticked", () => {
+    const rows = buildScriptPreview(
+      ["a"],
+      { a: tag({ artist: "שרית חדד", title: "תזהרי ממנו", genre: "ISR" }) },
+      {},
+      { scripts: ["hebrew"], convertArtist: true, convertTitle: true, aliasField: "originalArtist", maps },
+    );
+    const by = Object.fromEntries(rows.map((r) => [r.field, r]));
+    expect(by.artist).toMatchObject({ after: "Sarit Hadad", include: true, note: "official spelling" });
+    expect(by.title.include).toBe(false);
+    expect(by.title.note).toMatch(/^guessed/);
+    expect(by.originalArtist.after).toMatch(/^Sarit Hadad \/ שרית חדד - \S.* \/ תזהרי ממנו$/);
+  });
+
+  it("the Cyrillic button doesn't touch Hebrew tags", () => {
+    expect(buildScriptPreview(["a"], { a: tag({ artist: "שרית חדד", title: "תזהרי ממנו" }) }, {}, { convertArtist: true, convertTitle: true, aliasField: "originalArtist", maps })).toEqual([]);
+  });
+
+  it("accepts Hebrew pairs in the name box", () => {
+    expect(parseNamePairs("תזהרי ממנו = Tizahari Mimenu")).toEqual([{ cyrillic: "תזהרי ממנו", latin: "Tizahari Mimenu" }]);
+  });
+
+  it("writes Latin file names for Hebrew", () => {
+    expect(buildRenameStem("Eyal Golan", "מזל", "68", true)).toBe("Eyal Golan - Mazal - 68");
+    expect(buildRenameStem("שרית חדד", "Tizahari", undefined, false)).toBe("Sarit Hadad - Tizahari");
   });
 });

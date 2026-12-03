@@ -28,6 +28,12 @@ describe("normalizeToolbarOrder", () => {
     expect(out[out.length - 1]).toBe("custom:f1");
     expect(out).not.toContain("custom:gone");
   });
+  it("puts a newly added built-in next to the item it follows, not at the end", () => {
+    const saved = DEFAULT_TOOLBAR_ORDER.filter((id) => id !== "hebLatin").reverse();
+    const out = normalizeToolbarOrder(saved, []);
+    expect(out[out.indexOf("cyrLatin") + 1]).toBe("hebLatin");
+    expect(out).toHaveLength(DEFAULT_TOOLBAR_ORDER.length);
+  });
   it("falls back to the default order for garbage", () => {
     expect(normalizeToolbarOrder(null, [])).toEqual(DEFAULT_TOOLBAR_ORDER);
   });

@@ -3714,3 +3714,38 @@ copies of one song where the owner preferred the other copy, which
 learned matches (89) cover. 5 entries had no metadata: YouTube reports
 those videos unavailable in the owner's region. vitest 519 passed (5 new
 in `ytMatch.test.ts`), tsc clean.
+
+### 92. Hebrew ⇄ Latin button
+
+**What/why.** The owner wanted the Cyrillic ⇄ Latin button for Hebrew too.
+Their library has 98 Israeli tracks (genre `ISR…`), almost all already tagged
+in Latin ("Omer Adam - Tzamud Tzamud"), with the Hebrew original usually in
+Composer; two Sarit Hadad titles and one file name were still Hebrew. So the
+main win is the both-scripts search alias (type `עומר אדם` in Rekordbox),
+then Latin titles and file names for what's left.
+
+**How.** Same module, settings, alias field and name list as Cyrillic
+(`src/lib/cyrillicLatin.ts`; the card is now "Cyrillic / Hebrew ⇄ Latin").
+- New toolbar button **Hebrew ⇄ Latin** (`hebLatin`, action `tags.hebLatin`,
+  usable as a custom-sequence step). Each button only touches its own script
+  (`ScriptKind`, `buildScriptPreview({ scripts })`), so the Cyrillic button
+  leaves Hebrew alone and the other way round.
+- `hebrewToLatin`: Israeli-style romanization matching the owner's tags (ch,
+  tz, sh, soft v/f, geresh j/zh/ch/th). With vowel points it is exact
+  ("תִּזָּהֲרִי מִמֶּנּוּ" → "Tizahari Mimenu"). Without them — nearly every tag —
+  ו/י are read as vowels, א/ע/final ה carry "a", and "a" fills a gap between
+  consonants: readable ("מזל" → "Mazal", "נועה" → "Noa") but a guess, so such
+  rows start **unticked** with a "guessed" note, to edit in the preview first.
+- The name list takes Hebrew pairs (built-in: 31 Israeli artists and "מזל",
+  spelled the way the owner's library already spells them). Lookups apply to
+  whole titles too, so a title fixed once in Settings is spelled right after.
+- Rename to Standard writes Hebrew in Latin too (it used to become dashes).
+- `normalizeToolbarOrder` puts a newly added built-in right after the item it
+  follows by default, so the new button lands next to Cyrillic ⇄ Latin on a
+  saved toolbar instead of at the far end.
+
+**Verification.** vitest 529 passed (Hebrew cases in
+`cyrillicLatin.test.ts`, toolbar placement in `toolbarLayout.test.ts`).
+Dry run on the owner's 98 Israeli tracks from the library index: 67 aliases
+ticked, 2 guessed titles unticked, nothing else touched. Not click-tested in
+the app yet.

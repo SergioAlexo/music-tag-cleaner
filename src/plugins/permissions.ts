@@ -23,6 +23,7 @@ const EXACT: Record<string, string> = {
   "tags.migrateTrackIds": "tags.write",
   "language.detect": "tags.write",
   "tags.cyrLatin": "tags.write",
+  "tags.hebLatin": "tags.write",
   "library.checkYears": "tags.write",
   "lyrics.fetch": "tags.write",
   "changes.apply": "tags.write",

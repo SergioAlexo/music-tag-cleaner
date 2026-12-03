@@ -36,7 +36,7 @@ import { useActionBridge } from "./hooks/useActionBridge";
 import { useGenreLoad } from "./hooks/useGenreLoad";
 import { describeRefresh, refreshChangedAnything } from "./lib/libraryRefresh";
 import { buildLanguagePreview, normalizeLanguageCode, type LangSuggestion } from "./lib/language";
-import { buildScriptPreview, mergedNameMaps } from "./lib/cyrillicLatin";
+import { buildScriptPreview, mergedNameMaps, type ScriptKind } from "./lib/cyrillicLatin";
 import { describeLyricsTally, tallyLyrics, type LyricsResult } from "./lib/lyrics";
 import { LyricsPanel } from "./components/LyricsPanel";
 import { FACETS, libraryAlbumNames, matchesFacet, type Facet, type FacetPick } from "./lib/facets";
@@ -850,13 +850,14 @@ export default function App() {
    * both-scripts search alias, through the normal preview/apply/undo flow.
    * See lib/cyrillicLatin.ts for why the alias exists and where it goes.
    */
-  const runCyrLatin = async (paths = filesApi.selectedPaths) => {
+  const runCyrLatin = async (paths = filesApi.selectedPaths, scripts: ScriptKind[] = ["cyrillic"]) => {
     if (!paths.length) return notify("No files selected", "info");
+    const scriptName = scripts.includes("hebrew") ? "Hebrew" : "Cyrillic";
     const s = settingsRef.current;
     const aliasField = s.cyrLatinAliasField === "none" ? null : s.cyrLatinAliasField;
     if (aliasField && s.searchableBackup && s.backupField.charAt(0).toLowerCase() + s.backupField.slice(1) === aliasField) {
       return notify(
-        `${FIELD_LABELS[aliasField] ?? aliasField} holds your searchable backup. Pick another field for the search alias in Settings → Cyrillic ⇄ Latin.`,
+        `${FIELD_LABELS[aliasField] ?? aliasField} holds your searchable backup. Pick another field for the search alias in Settings → Cyrillic / Hebrew ⇄ Latin.`,
         "error",
       );
     }
@@ -866,6 +867,7 @@ export default function App() {
       errors.forEach((e) => notify(e, "error"));
       const filenames = Object.fromEntries(filesApi.files.map((f) => [f.path, f.filename]));
       const rows = buildScriptPreview(paths, map, filenames, {
+        scripts,
         convertArtist: s.cyrLatinConvertArtist,
         convertTitle: s.cyrLatinConvertTitle,
         aliasField,
@@ -874,10 +876,16 @@ export default function App() {
       setTagsMap(map);
       setPreviewMode("script");
       setPending(rows);
-      if (!rows.length) notify("No Cyrillic to convert and every alias is already up to date", "info");
+      if (!rows.length) notify(`No ${scriptName} to convert and every alias is already up to date`, "info");
       else {
-        const off = rows.filter((r) => !r.include).length;
+        const guessed = rows.filter((r) => !r.include && r.note?.startsWith("guessed")).length;
+        const off = rows.filter((r) => !r.include).length - guessed;
         if (off) notify(`${off} alias${off === 1 ? "" : "es"} would replace an existing value, so they start unticked`, "info");
+        if (guessed)
+          notify(
+            `${guessed} Hebrew spelling${guessed === 1 ? " is" : "s are"} a guess (Hebrew is written without vowels), so ${guessed === 1 ? "it starts" : "they start"} unticked — check, edit, then tick. Add a name to Settings → Cyrillic / Hebrew ⇄ Latin to spell it right every time.`,
+            "info",
+          );
       }
     } catch (e) {
       notify(String(e), "error");
@@ -1196,7 +1204,7 @@ Only tracks whose year would change are opened in a new tab for review. Nothing 
           : previewMode === "language"
             ? "Detected languages"
             : previewMode === "script"
-              ? "Cyrillic ⇄ Latin"
+              ? "Cyrillic / Hebrew ⇄ Latin"
               : `Apply ${previewMode}`,
         changes,
       });
@@ -2599,6 +2607,7 @@ This rewrites the ${meta.singular} tag on ${
         fetchLyrics: runFetchLyrics,
         detectLanguage: runDetectLanguage,
         cyrLatin: (paths) => runCyrLatin(paths),
+        hebLatin: (paths) => runCyrLatin(paths, ["hebrew"]),
         libraryYears: runLibraryYearCheck,
       },
     },
@@ -2714,6 +2723,7 @@ This rewrites the ${meta.singular} tag on ${
               onCharacterRules={withTrack("characterRules", runCharacterRules)}
               onRemoveChars={withTrack("removeChars", runRemoveChars)}
               onCyrLatin={withTrack("cyrLatin", () => void runCyrLatin())}
+              onHebLatin={withTrack("hebLatin", () => void runCyrLatin(undefined, ["hebrew"]))}
               onLibraryYears={withTrack("libraryYears", () => void runLibraryYearCheck())}
               libraryTrackCount={libraryIndex.stats?.trackCount ?? 0}
               onGenerateIds={withTrack("generateIds", generateIds)}

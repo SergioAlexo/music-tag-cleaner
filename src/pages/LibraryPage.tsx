@@ -149,6 +149,7 @@ interface Props {
   onCharacterRules: () => void;
   onRemoveChars: () => void;
   onCyrLatin: () => void;
+  onHebLatin: () => void;
   /** AI year check over the whole library index (no loading needed). */
   onLibraryYears: () => void;
   libraryTrackCount: number;
@@ -256,6 +257,7 @@ export function LibraryPage({
   onCharacterRules,
   onRemoveChars,
   onCyrLatin,
+  onHebLatin,
   onLibraryYears,
   libraryTrackCount,
   onGenerateIds,
@@ -574,10 +576,22 @@ export function LibraryPage({
         size="sm"
         onClick={onCyrLatin}
         disabled={noSel}
-        title="Cyrillic artists → Latin (official spellings first) and a both-scripts search alias, so typing either script finds the track. Options in Settings → Cyrillic ⇄ Latin"
+        title="Cyrillic artists → Latin (official spellings first) and a both-scripts search alias, so typing either script finds the track. Options in Settings → Cyrillic / Hebrew ⇄ Latin"
       >
         <Languages />
         Cyrillic ⇄ Latin
+      </Button>
+    ),
+    hebLatin: (
+      <Button
+        variant="secondary"
+        size="sm"
+        onClick={onHebLatin}
+        disabled={noSel}
+        title="Hebrew artists and titles → Latin (official spellings from the name list first; a spelling guessed without vowels starts unticked to check) and a both-scripts search alias, so typing either script finds the track. Options in Settings → Cyrillic / Hebrew ⇄ Latin"
+      >
+        <Languages />
+        Hebrew ⇄ Latin
       </Button>
     ),
     clearFields: (
