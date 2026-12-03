@@ -220,6 +220,11 @@ export function YtMusicImportPage({
   const [checkingYtdlp, setCheckingYtdlp] = useState(true);
   const [installing, setInstalling] = useState(false);
   const [installProgress, setInstallProgress] = useState<{ downloaded: number; total: number } | null>(null);
+  /** The last playlist fetch that came back with fewer tracks than YouTube
+   * says it holds. An outdated yt-dlp stops paging without any error (a
+   * 2026.06 copy read 104 of 149), so this is the moment to offer an update
+   * — the age check alone missed it. */
+  const [shortFetch, setShortFetch] = useState<{ title: string; got: number; expected: number } | null>(null);
 
   const { menu, openMenu, closeMenu } = useTrackContextMenu();
   const runMenuAction = (fn: () => unknown) => {
@@ -729,7 +734,11 @@ export function YtMusicImportPage({
     );
     try {
       await invoke("install_ytdlp");
-      notify("yt-dlp installed", "success");
+      notify(
+        shortFetch ? "yt-dlp updated — fetch the playlist again to get the missing tracks" : "yt-dlp installed",
+        "success",
+      );
+      setShortFetch(null);
       await refreshYtdlp();
     } catch (e) {
       notify(String(e), "error");
@@ -762,6 +771,7 @@ export function YtMusicImportPage({
       return;
     }
     const fetchStarted = Date.now();
+    setShortFetch(null);
     await persist(true, text);
     // A second click landed while that was saving.
     if (openSessions.inFlight.has(key)) return;
@@ -778,6 +788,10 @@ export function YtMusicImportPage({
           if (!firstPlaylistUrl) firstPlaylistUrl = item.url;
           const result = await invoke<PlaylistFetchResult>("fetch_ytmusic_playlist", { url: item.url });
           if (!title) title = result.title;
+          // Raw count, before de-duplicating: YouTube's count includes repeats.
+          if (result.expectedCount && result.entries.length < result.expectedCount) {
+            setShortFetch({ title: result.title, got: result.entries.length, expected: result.expectedCount });
+          }
           for (const e of result.entries) {
             if (seen.has(e.videoId)) continue;
             seen.add(e.videoId);
@@ -1671,7 +1685,34 @@ export function YtMusicImportPage({
           </Card>
         )}
 
-        {!checkingYtdlp && ytdlp?.installed && ytdlp.stale && (
+        {!checkingYtdlp && ytdlp?.installed && shortFetch && (
+          <Card className="p-4">
+            <div className="flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-sm font-medium">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+                  Only {shortFetch.got} of {shortFetch.expected} tracks came back from "{shortFetch.title}"
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {ytdlp.stale
+                    ? `Your yt-dlp is from ${ytdlp.version?.slice(0, 7)} — old versions stop partway through long playlists. Update it, then fetch again.`
+                    : `Your yt-dlp (${ytdlp.version ?? "unknown version"}) is recent, so YouTube is probably hiding unavailable tracks. Updating may still help.`}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <Button size="sm" variant={ytdlp.stale ? "default" : "secondary"} onClick={installYtdlp} disabled={installing}>
+                  {installing ? <Loader2 className="animate-spin" /> : <Download />}
+                  {installing ? "Updating…" : "Update yt-dlp"}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setShortFetch(null)}>
+                  Dismiss
+                </Button>
+              </div>
+            </div>
+          </Card>
+        )}
+
+        {!checkingYtdlp && ytdlp?.installed && ytdlp.stale && !shortFetch && (
           <Card className="p-4">
             <div className="flex items-center justify-between gap-4">
               <div className="min-w-0">

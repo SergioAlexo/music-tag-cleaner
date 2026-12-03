@@ -633,7 +633,7 @@ export interface YtDlpInfo {
   installed: boolean;
   path?: string | null;
   version?: string | null;
-  /** True when `version` is a `YYYY.MM.DD` release more than ~6 months old. */
+  /** True when `version` is a `YYYY.MM.DD` release more than 90 days old. */
   stale?: boolean;
 }
 
@@ -677,6 +677,8 @@ export interface EntryMeta {
 export interface PlaylistFetchResult {
   title: string;
   entries: PlaylistEntry[];
+  /** YouTube's own track count for the playlist, when it gives one. */
+  expectedCount?: number | null;
 }
 
 // v0.13 — whole-library index. Matches the camelCase structs in

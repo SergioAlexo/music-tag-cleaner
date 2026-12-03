@@ -63,8 +63,8 @@ pub struct YtDlpInfo {
     pub path: Option<String>,
     pub version: Option<String>,
     /// True when `version` parses as a `YYYY.MM.DD` release date more than
-    /// ~6 months old. YouTube regularly breaks older extractors, and the
-    /// owner has hit exactly that ("Precondition check failed" from a
+    /// `STALE_AFTER_DAYS` old. YouTube regularly breaks older extractors, and
+    /// the owner has hit exactly that ("Precondition check failed" from a
     /// 2024.10.07 copy) — this is a nudge to update, not an error.
     pub stale: bool,
 }
@@ -82,8 +82,14 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     era * 146097 + doe as i64 - 719468
 }
 
+/// How old a yt-dlp release may get before the app nudges an update. Matches
+/// yt-dlp's own "older than 90 days" warning. It was 183 days, and a
+/// 2026.06.09 copy (~5½ months old in Dec 2026) silently stopped paging a
+/// YouTube Music playlist at 104 of 149 tracks without tripping it.
+const STALE_AFTER_DAYS: i64 = 90;
+
 /// Parses a yt-dlp `YYYY.MM.DD` version string and returns true if it is more
-/// than ~6 months (183 days) old. Any unparseable version is treated as not
+/// than `STALE_AFTER_DAYS` old. Any unparseable version is treated as not
 /// stale — this is a nudge, not something worth failing loudly over.
 fn version_is_stale(version: &str) -> bool {
     let parts: Vec<&str> = version.split('.').collect();
@@ -98,7 +104,7 @@ fn version_is_stale(version: &str) -> bool {
         return false;
     };
     let now_days = now.as_secs() as i64 / 86400;
-    now_days - days_from_civil(y, m, d) > 183
+    now_days - days_from_civil(y, m, d) > STALE_AFTER_DAYS
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -125,6 +131,11 @@ pub struct PlaylistEntry {
 pub struct PlaylistFetchResult {
     pub title: String,
     pub entries: Vec<PlaylistEntry>,
+    /// How many tracks YouTube says the playlist holds (`playlist_count`).
+    /// When `entries` falls short of it, yt-dlp stopped paging (an outdated
+    /// copy, which is what this is here to catch) or YouTube hid unavailable
+    /// tracks — the page tells the owner and offers a yt-dlp update.
+    pub expected_count: Option<u64>,
 }
 
 #[cfg(target_os = "windows")]
@@ -284,7 +295,10 @@ fn parse_playlist_json(raw: &str) -> Result<PlaylistFetchResult, String> {
             artist,
         });
     }
-    Ok(PlaylistFetchResult { title, entries })
+    // Only a real playlist has a count worth comparing against; a single
+    // video's JSON has no `playlist_count`.
+    let expected_count = v.get("entries").and(v["playlist_count"].as_u64());
+    Ok(PlaylistFetchResult { title, entries, expected_count })
 }
 
 /// Real per-video YouTube Music metadata, from a *full* (non-flat)
@@ -1180,6 +1194,17 @@ mod tests {
     }
 
     #[test]
+    fn reports_youtubes_own_count_so_a_short_fetch_is_visible() {
+        let raw = r#"{"title": "p", "playlist_count": 149, "entries": [{"id": "a", "title": "t"}]}"#;
+        let result = parse_playlist_json(raw).unwrap();
+        assert_eq!(result.expected_count, Some(149));
+        assert_eq!(result.entries.len(), 1);
+        // A single video's JSON is no playlist, whatever fields it carries.
+        let single = parse_playlist_json(r#"{"id": "a", "title": "t", "playlist_count": 3}"#).unwrap();
+        assert_eq!(single.expected_count, None);
+    }
+
+    #[test]
     fn skips_null_entries_for_removed_or_private_videos() {
         let raw = r#"{
             "title": "Mixed availability",
@@ -1302,9 +1327,27 @@ mod tests {
     }
 
     #[test]
-    fn version_is_stale_flags_anything_older_than_six_months() {
+    fn version_is_stale_flags_anything_older_than_ninety_days() {
         assert!(version_is_stale("2024.10.07"));
         assert!(!version_is_stale("garbage"));
+        let days_ago = |n: i64| {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 / 86400 - n;
+            // Inverse of days_from_civil (Hinnant's civil_from_days).
+            let z = now + 719468;
+            let era = z.div_euclid(146097);
+            let doe = z - era * 146097;
+            let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+            let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+            let mp = (5 * doy + 2) / 153;
+            let d = doy - (153 * mp + 2) / 5 + 1;
+            let m = if mp < 10 { mp + 3 } else { mp - 9 };
+            let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+            format!("{y}.{m:02}.{d:02}")
+        };
+        // The copy that cut a 149-track playlist off at 104 was ~170 days old.
+        assert!(version_is_stale(&days_ago(170)));
+        assert!(version_is_stale(&days_ago(91)));
+        assert!(!version_is_stale(&days_ago(60)));
     }
 
     #[test]

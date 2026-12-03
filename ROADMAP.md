@@ -3665,3 +3665,24 @@ data: For club first import 3 rows to confirm (originally 6 interventions,
 artists: the title-only near misses ("Everybody Talks" → Nicki Minaj
 "Everybody" at 0.82, "Take Me Out" → "Take Me Up" at 0.80, "Misery
 Business" → Chris Brown) no longer get proposed; matched 32 → 33.
+
+### 90. Short playlist fetches offer a yt-dlp update
+
+**What.** A YouTube Music playlist of 149 tracks imported as 103. yt-dlp
+2026.06.09 (pip, on PATH; no bundled copy) stopped paging at 104 entries
+with no error; 2026.11.23 returned all 149. The age nudge never fired
+because it waited 183 days.
+
+- `version_is_stale` now flags copies older than 90 days
+  (`STALE_AFTER_DAYS`, matching yt-dlp's own warning).
+- `fetch_ytmusic_playlist` returns YouTube's `playlist_count` as
+  `expectedCount`. When a fetch brings back fewer entries, the import page
+  shows "Only X of Y tracks came back" with **Update yt-dlp**. If yt-dlp
+  is already recent, the banner says YouTube is probably hiding
+  unavailable tracks. It replaces the age-only banner while shown. Updating
+  installs the bundled copy, which `find_ytdlp` prefers over PATH.
+
+**Verification.** Real playlist: 104/149 on 2026.06.09, 149/149 on
+2026.11.23. Rust: new `reports_youtubes_own_count_…` and 90-day boundary
+cases in `version_is_stale_…`; `cargo test ytmusic` 25 passed. tsc clean,
+vitest 514 passed.
