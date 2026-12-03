@@ -3620,7 +3620,7 @@ behaviour (`yt-dlp -- --version` → "not a valid URL"). Not click-tested in
 
 Merged into master on 2026-12-01 (branch `bugfix-pass`, written 2026-11-26 and never merged before). Its `lyrics.rs` `first_marker` fix replaced item 87's ASCII-fold version of the same crash fix.
 
-### 89. YouTube import learns from your clicks; S&M, guest artists, double-use warning
+### 89. YouTube import learns from your clicks; S&M, guest artists, double-use warning — v0.26.0
 
 **What/why.** Reviewed the owner's real match data: the saved "For club"
 match log (Nov 19, 52 tracks) and the "(Dance) Wedding Music" session
@@ -3666,7 +3666,7 @@ artists: the title-only near misses ("Everybody Talks" → Nicki Minaj
 "Everybody" at 0.82, "Take Me Out" → "Take Me Up" at 0.80, "Misery
 Business" → Chris Brown) no longer get proposed; matched 32 → 33.
 
-### 90. Short playlist fetches offer a yt-dlp update
+### 90. Short playlist fetches offer a yt-dlp update — v0.26.0
 
 **What.** A YouTube Music playlist of 149 tracks imported as 103. yt-dlp
 2026.06.09 (pip, on PATH; no bundled copy) stopped paging at 104 entries
