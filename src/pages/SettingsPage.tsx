@@ -1784,7 +1784,7 @@ export function SettingsPage({
           </Row>
           <Row
             label="Strict file names"
-            hint='Rename to Standard folds accents away and drops punctuation, keeping letters, numbers and spaces — e.g. "Beyonce - Halo - 000123" instead of "Beyoncé - Halo! - 000123". Cyrillic, Hebrew, Korean, Chinese, Japanese kana, Georgian and Armenian are always written in Latin letters in file names (official spellings from Cyrillic / Hebrew ⇄ Latin below), whether this is on or not.'
+            hint='Rename to Standard folds accents away and drops punctuation, keeping letters, numbers and spaces — e.g. "Beyonce - Halo - 000123" instead of "Beyoncé - Halo! - 000123". Every alphabet the ⇄ Latin buttons handle is written in Latin letters in file names (official spellings from Cyrillic / Hebrew ⇄ Latin below), whether this is on or not.'
           >
             <Toggle
               checked={settings.strictFilenames}
@@ -2060,11 +2060,11 @@ function CyrLatinCard({
       <div className="divide-y">
         <Row
           label="Artists to Latin"
-          hint='Rewrite artist tags in Latin, using the official spelling when known ("Скриптонит" → "Scriptonite", "עומר אדם" → "Omer Adam", "周杰伦" → "Jay Chou"), otherwise Russian/Ukrainian transliteration, pinyin, Korean Revised Romanization, Japanese kana Hepburn, Georgian or Armenian spelling, or a Hebrew guess you check first'
+          hint='Rewrite artist tags in Latin, using the official spelling when known ("Скриптонит" → "Scriptonite", "עומר אדם" → "Omer Adam", "周杰伦" → "Jay Chou"), otherwise the standard romanization of each language (Russian, Ukrainian, Belarusian, Bulgarian, Serbian, Macedonian, pinyin, Korean, Japanese, Georgian, Armenian, Greek, Hindi), or a Hebrew, Arabic or Thai guess you check first'
         >
           <Toggle checked={settings.cyrLatinConvertArtist} onChange={(v) => set("cyrLatinConvertArtist", v)} />
         </Row>
-        <Row label="Titles to Latin" hint="Rewrite titles in Latin too. Hebrew is written without vowels and Japanese kanji have several readings each, so such a title not in your spellings below starts unticked to check. The search alias still keeps the original title, so typing it finds the track">
+        <Row label="Titles to Latin" hint="Rewrite titles in Latin too. Hebrew and Arabic are written without vowels, Thai has many exceptions and Japanese kanji need the kanji dictionary (Components), so such a title not in your spellings below starts unticked to check. The search alias still keeps the original title, so typing it finds the track">
           <Toggle checked={settings.cyrLatinConvertTitle} onChange={(v) => set("cyrLatinConvertTitle", v)} />
         </Row>
         <Row

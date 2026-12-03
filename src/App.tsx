@@ -37,6 +37,7 @@ import { useGenreLoad } from "./hooks/useGenreLoad";
 import { describeRefresh, refreshChangedAnything } from "./lib/libraryRefresh";
 import { buildLanguagePreview, normalizeLanguageCode, type LangSuggestion } from "./lib/language";
 import { buildScriptPreview, mergedNameMaps, WORLD_SCRIPTS, type ScriptKind } from "./lib/cyrillicLatin";
+import { ensureKanjiReader } from "./lib/kanjiDict";
 import { describeLyricsTally, tallyLyrics, type LyricsResult } from "./lib/lyrics";
 import { LyricsPanel } from "./components/LyricsPanel";
 import { FACETS, libraryAlbumNames, matchesFacet, type Facet, type FacetPick } from "./lib/facets";
@@ -855,7 +856,7 @@ export default function App() {
     const scriptName = scripts.includes("hebrew")
       ? "Hebrew"
       : scripts.includes("korean")
-        ? "Japanese, Chinese, Korean, Georgian or Armenian"
+        ? "Japanese, Chinese, Korean, Georgian, Armenian, Greek, Hindi, Arabic, Persian or Thai"
         : "Cyrillic";
     const s = settingsRef.current;
     const aliasField = s.cyrLatinAliasField === "none" ? null : s.cyrLatinAliasField;
@@ -869,6 +870,8 @@ export default function App() {
     try {
       const { map, errors } = await tagsApi.read(paths);
       errors.forEach((e) => notify(e, "error"));
+      // The optional kanji dictionary (Components page), if installed.
+      if (scripts.includes("japanese")) await ensureKanjiReader().catch((e) => notify(`Kanji dictionary: ${e}`, "error"));
       const filenames = Object.fromEntries(filesApi.files.map((f) => [f.path, f.filename]));
       const rows = buildScriptPreview(paths, map, filenames, {
         scripts,
@@ -888,12 +891,12 @@ export default function App() {
         if (off) notify(`${off} alias${off === 1 ? "" : "es"} would replace an existing value, so they start unticked`, "info");
         if (guessed)
           notify(
-            `${guessed} Hebrew spelling${guessed === 1 ? " is" : "s are"} a guess (Hebrew is written without vowels), so ${guessed === 1 ? "it starts" : "they start"} unticked — check, edit, then tick. Add a name to Settings → Cyrillic / Hebrew ⇄ Latin to spell it right every time.`,
+            `${guessed} spelling${guessed === 1 ? " is" : "s are"} a guess (Hebrew and Arabic are written without vowels, Thai has many exceptions, names have unusual readings), so ${guessed === 1 ? "it starts" : "they start"} unticked — check, edit, then tick. Add a name to Settings → Cyrillic / Hebrew ⇄ Latin to spell it right every time.`,
             "info",
           );
         if (kanji)
           notify(
-            `${kanji} Japanese value${kanji === 1 ? " has" : "s have"} kanji, which code can't read (each has several readings), so ${kanji === 1 ? "it starts" : "they start"} unticked with the kanji kept — type the reading, or add the name to Settings → Cyrillic / Hebrew ⇄ Latin.`,
+            `${kanji} Japanese value${kanji === 1 ? " has" : "s have"} kanji, kept as written, so ${kanji === 1 ? "it starts" : "they start"} unticked. Install the kanji dictionary on the Components page to read them, or type the reading.`,
             "info",
           );
       }

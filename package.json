@@ -25,6 +25,7 @@
     "@tauri-apps/plugin-process": "^2.4.0",
     "@tauri-apps/plugin-store": "^2.5.0",
     "@tauri-apps/plugin-updater": "^2.14.0",
+    "kuromoji": "0.1.2",
     "lucide-react": "^1.61.0",
     "pinyin-pro": "3.29.5",
     "react": "^19.3.1",

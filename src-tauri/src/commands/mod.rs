@@ -18,6 +18,7 @@ pub mod engines;
 pub mod ffmpeg;
 pub mod files;
 pub mod library_index;
+pub mod langpacks;
 pub mod lyrics;
 pub mod lyrics_output;
 pub mod mixxx_db;

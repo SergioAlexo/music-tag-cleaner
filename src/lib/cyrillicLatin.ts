@@ -38,19 +38,29 @@
  */
 import type { PendingChange, TagData } from "../types";
 import {
+  arabicIsGuess,
+  arabicToLatin,
   armenianToLatin,
   chineseNameToLatin,
   chineseToLatin,
+  devanagariToLatin,
   georgianToLatin,
+  greekToLatin,
+  hasArabic,
   hasArmenian,
+  hasDevanagari,
   hasGeorgian,
+  hasGreek,
   hasHan,
   hasHangul,
   hasKana,
+  hasThai,
   isJapaneseContext,
   japaneseToLatin,
   koreanToLatin,
+  thaiToLatin,
 } from "./worldScripts";
+import { kanjiReaderReady } from "./kanjiReader";
 
 /** One official spelling. `cyrillic` holds the non-Latin name — Cyrillic or
  * Hebrew; the field keeps its first name so saved settings still load. */
@@ -60,16 +70,45 @@ export interface NamePair {
 }
 
 /** The scripts this module converts. Each toolbar button handles some of them. */
-export type ScriptKind = "cyrillic" | "hebrew" | "japanese" | "chinese" | "korean" | "georgian" | "armenian";
+export type ScriptKind =
+  | "cyrillic"
+  | "hebrew"
+  | "japanese"
+  | "chinese"
+  | "korean"
+  | "georgian"
+  | "armenian"
+  | "greek"
+  | "devanagari"
+  | "arabic"
+  | "thai";
 
 /** What the "More scripts ⇄ Latin" button converts. */
-export const WORLD_SCRIPTS: readonly ScriptKind[] = ["japanese", "chinese", "korean", "georgian", "armenian"];
+export const WORLD_SCRIPTS: readonly ScriptKind[] = [
+  "japanese",
+  "chinese",
+  "korean",
+  "georgian",
+  "armenian",
+  "greek",
+  "devanagari",
+  "arabic",
+  "thai",
+];
 
-export type CyrLang = "ru" | "uk";
+/** Russian, Ukrainian, Belarusian, Bulgarian, Serbian, Macedonian. */
+export type CyrLang = "ru" | "uk" | "be" | "bg" | "sr" | "mk";
 
 const CYRILLIC = /\p{Script=Cyrillic}/u;
 const UK_ONLY = /[іїєґІЇЄҐ]/u;
 const RU_ONLY = /[ыэёъЫЭЁЪ]/u;
+const BE_ONLY = /[ўЎ]/u;
+const SR_ONLY = /[ђћЂЋ]/u;
+const MK_ONLY = /[ѓќѕЃЌЅ]/u;
+/** Letters Serbian and Macedonian share and Russian/Ukrainian lack. */
+const SR_MK = /[јљњџЈЉЊЏ]/u;
+/** Bulgarian writes ъ as a vowel; Russian only before е/ё/ю/я. */
+const BG_HARD_SIGN = /[ъЪ](?![еёюяЕЁЮЯ])/u;
 
 export function hasCyrillic(value: string | undefined | null): boolean {
   return !!value && CYRILLIC.test(value);
@@ -96,6 +135,10 @@ const SCRIPT_TEST: Record<ScriptKind, (v: string | undefined | null) => boolean>
   korean: hasHangul,
   georgian: hasGeorgian,
   armenian: hasArmenian,
+  greek: hasGreek,
+  devanagari: hasDevanagari,
+  arabic: hasArabic,
+  thai: hasThai,
 };
 
 /** True when `value` holds letters of any of `kinds`. */
@@ -108,13 +151,28 @@ export function hasScript(value: string | undefined | null, kinds: readonly Scri
  * for text that only uses letters both alphabets share ("Мандри").
  */
 export function detectCyrLang(text: string, genre?: string, language?: string): CyrLang {
+  // Letters only one language has decide first.
+  if (BE_ONLY.test(text) || (/[іІ]/u.test(text) && /[ыэЫЭ]/u.test(text))) return "be";
+  if (SR_ONLY.test(text)) return "sr";
+  if (MK_ONLY.test(text)) return "mk";
   if (UK_ONLY.test(text)) return "uk";
+  if (BG_HARD_SIGN.test(text)) return "bg";
   if (RU_ONLY.test(text)) return "ru";
   const g = (genre ?? "").trim().toUpperCase();
   if (/^(UA|UKR)\b/.test(g)) return "uk";
   if (/^(RU|RUS)\b/.test(g)) return "ru";
+  if (/^(BY|BLR)\b/.test(g)) return "be";
+  if (/^(BG|BGR|BUL)\b/.test(g)) return "bg";
+  if (/^(SR|SRB|RS)\b/.test(g)) return "sr";
+  if (/^(MK|MKD)\b/.test(g)) return "mk";
   const l = (language ?? "").trim().toLowerCase();
   if (l === "ukr" || l === "uk") return "uk";
+  if (l === "bel" || l === "be") return "be";
+  if (l === "bul" || l === "bg") return "bg";
+  if (l === "srp" || l === "sr") return "sr";
+  if (l === "mkd" || l === "mac" || l === "mk") return "mk";
+  // ј/љ/њ/џ without a hint: Serbian, by far the commoner of the two.
+  if (SR_MK.test(text)) return "sr";
   return "ru";
 }
 
@@ -131,8 +189,35 @@ const UK: Record<string, string> = {
   ф: "f", х: "kh", ц: "ts", ч: "ch", ш: "sh", щ: "shch", ь: "", ю: "iu", я: "ia",
   ы: "y", э: "e", ё: "io", ъ: "",
 };
+/** Bulgarian: the official 2009 system ("Щастие" → "Shtastie", ъ → a). */
+const BG: Record<string, string> = {
+  а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ж: "zh", з: "z", и: "i", й: "y", к: "k", л: "l",
+  м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "h", ц: "ts", ч: "ch",
+  ш: "sh", щ: "sht", ъ: "a", ь: "y", ю: "yu", я: "ya",
+};
+/** Serbian: the Latin alphabet Serbs write themselves (Gaj's), diacritics included. */
+const SR: Record<string, string> = {
+  а: "a", б: "b", в: "v", г: "g", д: "d", ђ: "đ", е: "e", ж: "ž", з: "z", и: "i", ј: "j", к: "k",
+  л: "l", љ: "lj", м: "m", н: "n", њ: "nj", о: "o", п: "p", р: "r", с: "s", т: "t", ћ: "ć", у: "u",
+  ф: "f", х: "h", ц: "c", ч: "č", џ: "dž", ш: "š",
+};
+/** Macedonian: the official 2008 romanization, without diacritics. */
+const MK: Record<string, string> = {
+  а: "a", б: "b", в: "v", г: "g", д: "d", ѓ: "gj", е: "e", ж: "zh", з: "z", ѕ: "dz", и: "i", ј: "j",
+  к: "k", л: "l", љ: "lj", м: "m", н: "n", њ: "nj", о: "o", п: "p", р: "r", с: "s", т: "t", ќ: "kj",
+  у: "u", ф: "f", х: "h", ц: "c", ч: "ch", џ: "dzh", ш: "sh",
+};
+/** Belarusian: plain ASCII, the way names usually appear ("Песняры" → "Pesnyary", ў → w). */
+const BE: Record<string, string> = {
+  а: "a", б: "b", в: "v", г: "h", ґ: "g", д: "d", е: "e", ё: "yo", ж: "zh", з: "z", і: "i", й: "y",
+  к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ў: "w", ф: "f",
+  х: "kh", ц: "ts", ч: "ch", ш: "sh", ы: "y", ь: "", э: "e", ю: "yu", я: "ya",
+};
+const TABLES: Record<CyrLang, Record<string, string>> = { ru: {}, uk: {}, be: BE, bg: BG, sr: SR, mk: MK };
 /** Ukrainian 2010 system: these letters are spelled differently at the start of a word. */
 const UK_INITIAL: Record<string, string> = { є: "ye", ї: "yi", й: "y", ю: "yu", я: "ya" };
+/** Belarusian е at the start of a word or after a vowel is "ye" ("Ежы" → "Yezhy"). */
+const BE_INITIAL: Record<string, string> = { е: "ye" };
 /** Ukrainian apostrophe (between letters) is not written in Latin: "пʼю" → "piu". */
 const APOSTROPHES = /[ʼ’'`]/;
 
@@ -143,7 +228,7 @@ const APOSTROPHES = /[ʼ’'`]/;
 export function transliterate(text: string, lang: CyrLang): string {
   const s = text.normalize("NFC");
   const chars = [...s];
-  const table = lang === "uk" ? UK : RU;
+  const table = lang === "uk" ? UK : lang === "ru" ? RU : { ...RU, ...TABLES[lang] };
   let out = "";
   for (let i = 0; i < chars.length; i++) {
     const ch = chars[i];
@@ -153,6 +238,10 @@ export function transliterate(text: string, lang: CyrLang): string {
     if (APOSTROPHES.test(ch) && CYRILLIC.test(prev) && CYRILLIC.test(next)) continue;
     let t: string | undefined;
     if (lang === "uk" && lo in UK_INITIAL && !/\p{L}/u.test(prev)) t = UK_INITIAL[lo];
+    else if (lang === "be" && lo in BE_INITIAL && (!/\p{L}/u.test(prev) || /[аеёіоуыэюяў]/iu.test(prev)))
+      t = BE_INITIAL[lo];
+    // Bulgarian -ия at the end of a word is "ia" ("София" → "Sofia").
+    else if (lang === "bg" && lo === "я" && /[иИ]/u.test(prev) && !/\p{L}/u.test(next)) t = "a";
     else t = table[lo];
     if (t === undefined) {
       out += ch;
@@ -395,21 +484,37 @@ export function textToLatin(
   if (hasHangul(t)) t = koreanToLatin(t);
   if (hasGeorgian(t)) t = georgianToLatin(t);
   if (hasArmenian(t)) t = armenianToLatin(t);
+  if (hasGreek(t)) t = greekToLatin(t);
+  if (hasDevanagari(t)) t = devanagariToLatin(t);
+  if (hasArabic(t)) t = arabicToLatin(t, isPersian(language));
+  if (hasThai(t)) t = thaiToLatin(t);
   if (hasKana(t) || hasHan(t)) {
     t = (japanese ?? isJapaneseContext([t], genre, language)) ? japaneseToLatin(t) : chineseToLatin(t);
   }
   return t;
 }
 
+/** The Language tag says Persian ("fas"/"per"/"fa"); otherwise Persian-only letters decide. */
+function isPersian(language?: string): boolean | undefined {
+  const l = (language ?? "").trim().toLowerCase();
+  return l === "fas" || l === "per" || l === "fa" ? true : undefined;
+}
+
 /**
- * Why a converted value can't be trusted, or null when it can: Hebrew
- * without vowel points, or Japanese kanji (kept as written — code can't tell
- * which reading a kanji has). Names in the list are always trusted.
+ * Why a converted value can't be trusted, or null when it can: Hebrew or
+ * Arabic without vowel marks, Thai, and Japanese kanji (kept as written
+ * without the kanji dictionary; with it, a name's reading is still a guess).
+ * Names in the list are always trusted.
  */
-function guessNote(value: string, maps: NameMaps, japanese: boolean): string | null {
+function guessNote(value: string, maps: NameMaps, japanese: boolean, field: string): string | null {
   if (maps.toLatin.has(key(value))) return null;
   if (hebrewIsGuess(value)) return "guessed: Hebrew has no vowels — check, edit, then tick";
-  if (japanese && hasHan(value)) return "kanji kept: code can't read Japanese kanji — type the reading, then tick";
+  if (arabicIsGuess(value)) return "guessed: Arabic script has no short vowels — check, edit, then tick";
+  if (hasThai(value)) return "guessed: Thai spelling has many exceptions — check, edit, then tick";
+  if (japanese && hasHan(value)) {
+    if (!kanjiReaderReady()) return "kanji kept: install the kanji dictionary in Components, or type the reading, then tick";
+    if (field === "artist") return "guessed: name readings vary — check, edit, then tick";
+  }
   return null;
 }
 
@@ -521,7 +626,7 @@ export function buildScriptPreview(
     // it to the name list) and tick it.
     const jp = isJapaneseContext([artist, title], t.genre, t.language);
     const add = (field: string, value: string, after: string) => {
-      const guess = guessNote(value, o.maps, jp);
+      const guess = guessNote(value, o.maps, jp, field);
       const note = o.maps.toLatin.has(key(value)) ? "official spelling" : (guess ?? "transliterated");
       row(field, value, after, !guess, note);
     };
@@ -785,6 +890,12 @@ Fiїnka|Fiinka
 רוני דואני|Roni Duani
 נורוז|Noroz
 מזל|Mazal
+Цеца|Ceca
+Азис|Azis
+Преслава|Preslava
+Галена|Galena
+Тоше Проески|Toše Proeski
+Песняры|Pesniary
 방탄소년단|BTS
 블랙핑크|BLACKPINK
 아이유|IU

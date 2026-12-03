@@ -8,6 +8,7 @@ import { confirm } from "@tauri-apps/plugin-dialog";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { UsbFormatCard } from "../components/UsbFormatCard";
+import { KanjiDictCard } from "../components/KanjiDictCard";
 import {
   AlertTriangle,
   Boxes,
@@ -716,6 +717,8 @@ export function ComponentsPage({ ollamaUrl, notify, onOllamaChanged, onFfmpegCha
           </div>
         )}
       </Card>
+
+      <KanjiDictCard notify={notify} />
 
       {/* Demucs — used by Separate Stems */}
       <Card className="p-5">

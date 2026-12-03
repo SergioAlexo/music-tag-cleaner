@@ -3804,3 +3804,48 @@ traditional…). Rename to Standard picks all of this up through `textToLatin`.
 **Verification.** `worldScripts.test.ts` (13 cases, including the preview
 keeping kanji unticked and Chinese ticked); vitest 542 passed; `npm run build`
 clean. Not click-tested in the app.
+
+
+### 95. Greek, Hindi, Arabic/Persian, Thai, more Cyrillic, and a kanji dictionary
+
+**What.**
+- **Cyrillic ⇄ Latin** now tells Belarusian (ў, і with ы/э), Serbian (ђ ћ,
+  else ј љ њ џ), Macedonian (ѓ ќ ѕ) and Bulgarian (ъ as a vowel) apart, then by
+  genre prefix (BY/BG/SR/MK) or Language tag, and spells each its own way:
+  Serbian in Serbian Latin with diacritics ("Ražnatović"), Macedonian and
+  Bulgarian by their official systems ("Gjorgji", "Shtastie", "Sofia"),
+  Belarusian in plain ASCII ("Wladzimir").
+- **More scripts ⇄ Latin** adds Greek (passport spelling: "Bouzouki",
+  "Efcharisto"), Devanagari (Bollywood-style, silent "a" dropped: "Tum Hi Ho",
+  "Zindagi"), Arabic/Persian/Urdu (vowel guess like Hebrew, exact with
+  harakat: "Habibi"), and Thai (simplified RTGS; words split by the
+  webview's own `Intl.Segmenter`: "Sawatdi", "Rak Thoe"). Arabic without
+  vowel marks and all Thai start unticked.
+- **Japanese kanji dictionary**: an optional download on the Components page
+  (IPADIC from kuromoji.js 0.1.2, 17 MB, pinned jsDelivr URLs, each file
+  checked against a SHA-256 before use; `commands/langpacks.rs`). With it,
+  kanji are read as spoken, one word each, particles lowercase ("東京" →
+  "Tokyo", "君の名は" → "Kimi no Na wa"). Titles read this way are ticked;
+  artist names stay unticked (name readings vary — "米津玄師" reads as
+  "Yonetsu Genshi", hence the name list).
+
+**Why a download, not a separate repo.** The code is small and changes with
+the app, so it stays here; only the dictionary is big, and it is static
+third-party data that already has a versioned public home (the npm package).
+Pinning version + checksums gives the safety of hosting it ourselves without
+a repo to maintain. If we ever need our own packs (e.g. a bigger name
+dictionary), a data-only repo with release assets would slot into the same
+`langpacks.rs` scheme.
+
+**How.** `kanjiReader.ts` fills kuromoji's `DynamicDictionaries` itself
+(kuromoji's loaders need Node `fs`/XHR paths); `kanjiDict.ts` passes the files
+over IPC as raw bytes (`tauri::ipc::Response`), gunzips with
+`DecompressionStream`, and loads once (~0.5 s) when the button runs. New deps:
+`kuromoji` (Apache-2.0; only its code is bundled, ~30 KB). `tsconfig` gains
+`ES2022.Intl` for `Intl.Segmenter`.
+
+**Verification.** vitest 554 passed (Greek/Hindi/Arabic/Thai/Cyrillic cases in
+`worldScripts.test.ts`; `kanjiReader.test.ts` loads the real dictionary from
+node_modules); `cargo test langpacks`; `npm run build` and `cargo build`
+clean; two CDN files' hashes checked against the pinned ones. The download
+and card were not click-tested in the app.

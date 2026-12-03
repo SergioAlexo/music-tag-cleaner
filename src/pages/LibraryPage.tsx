@@ -602,7 +602,7 @@ export function LibraryPage({
         size="sm"
         onClick={onWorldLatin}
         disabled={noSel}
-        title="Japanese, Chinese, Korean, Georgian and Armenian artists and titles → Latin (official spellings from the name list first; Japanese with kanji starts unticked to check) and a both-scripts search alias. Options in Settings → Cyrillic / Hebrew ⇄ Latin"
+        title="Japanese, Chinese, Korean, Georgian, Armenian, Greek, Hindi (Devanagari), Arabic, Persian and Thai artists and titles → Latin (official spellings from the name list first; guesses — unvowelled Arabic, Thai, kanji — start unticked to check) and a both-scripts search alias. Kanji need the dictionary from Components. Options in Settings → Cyrillic / Hebrew ⇄ Latin"
       >
         <Languages />
         More scripts ⇄ Latin

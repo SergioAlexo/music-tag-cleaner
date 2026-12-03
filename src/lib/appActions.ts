@@ -1012,9 +1012,9 @@ export function registerAppActions(reg: ActionRegistry, get: () => AppEnv): void
 
   reg.register({
     id: "tags.worldLatin",
-    title: "Preview Japanese / Chinese / Korean / Georgian / Armenian ⇄ Latin",
+    title: "Preview Japanese / Chinese / Korean / Georgian / Armenian / Greek / Hindi / Arabic / Persian / Thai ⇄ Latin",
     description:
-      "Builds a preview that rewrites Japanese (kana; kanji are kept and the row starts unticked), Chinese (pinyin), Korean (Revised Romanization), Georgian and Armenian artist/title tags in Latin, official spellings from the name list first, and writes a both-scripts search alias into the alias field from Settings. Apply with changes.apply.",
+      "Builds a preview that rewrites Japanese (kana; kanji only with the optional kanji dictionary, otherwise kept and unticked), Chinese (pinyin), Korean (Revised Romanization), Georgian, Armenian, Greek, Devanagari, Arabic/Persian and Thai (both guesses, unticked) artist/title tags in Latin, official spellings from the name list first, and writes a both-scripts search alias into the alias field from Settings. Apply with changes.apply.",
     params: obj({ paths: paths() }, ["paths"]),
     run: async (p: { paths: string[] }) => {
       loaded(p.paths);
