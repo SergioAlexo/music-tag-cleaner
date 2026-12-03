@@ -498,7 +498,33 @@ const VERSION_WORDS = new Set([
 const GENERIC_VERSION_WORDS = new Set([
   "original", "mix", "version", "audio", "edit", "radio", "single", "album",
   "master", "remaster", "remastered", "hd", "hq", "full", "official", "версия",
+  // DJ-pool edit labels. "God's Plan (Intro - Dirty)", "Push Up (Short
+  // Version)", "(Quick Hit Clean)" are the same song cut for a DJ, and the
+  // owner's library is full of them: as distinctive words they cost a right
+  // match the 0.82 one-sided-version factor and sent it to "confirm".
+  "intro", "outro", "dirty", "clean", "explicit", "censored", "short", "quick", "hit",
 ]);
+
+/**
+ * The title with its bracketed subtitles removed, for the title-to-title
+ * comparison: "Tokyo Drift (Fast & Furious)" → "Tokyo Drift", "Hey Baby (Drop
+ * It to the Floor)" → "Hey Baby". YouTube Music titles carry these and a
+ * tagged file usually doesn't (or the other way round), and the extra words
+ * alone pushed right matches to 44–54%. Version qualifiers go too: whether
+ * two versions agree is `versionFactor`'s job, which still runs.
+ *
+ * A group with a digit or a part/volume word stays — "(Part 2)", "(Pt. II)",
+ * "(2019)" name a different track, not a subtitle.
+ */
+export function coreTitle(title: string): string {
+  const core = title
+    .replace(/[([]([^)\]]{1,80})[)\]]/g, (whole, inner: string) =>
+      /\d|\b(?:part|pt|vol|volume|chapter|ch|ii|iii|iv)\b/i.test(inner) ? whole : " ",
+    )
+    .replace(/\s+/g, " ")
+    .trim();
+  return core || title;
+}
 
 /**
  * The distinctive part of a title's version qualifier — the remixer's name
@@ -585,6 +611,9 @@ export interface TrackIdentity {
   texts: { text: Prepared; via: MatchVia }[];
   /** The tag title and artist on their own, for the structured comparison. */
   titleP: Prepared;
+  /** `titleP` without bracketed subtitles (see `coreTitle`); the same object
+   * when there were none. */
+  coreTitleP: Prepared;
   artistP: Prepared;
   version: Set<string>;
 }
@@ -620,13 +649,17 @@ export function buildIdentity(file: AudioFile, tag: TagData | undefined): TrackI
     for (const v of versionSignature(src)) version.add(foldForMatch(v));
   }
 
+  const plainTitle = stripFeaturing(title) || title;
+  const titleP = prepare(plainTitle);
+  const core = coreTitle(plainTitle);
   return {
     path: file.path,
     artist,
     title,
     durationSecs: file.durationSecs,
     texts,
-    titleP: prepare(stripFeaturing(title) || title),
+    titleP,
+    coreTitleP: core === plainTitle ? titleP : prepare(core),
     artistP: prepare(artist),
     version,
   };
@@ -654,6 +687,8 @@ export interface WantedEntry {
   combinedP: Prepared;
   rawP: Prepared;
   titleP: Prepared;
+  /** `titleP` without bracketed subtitles; the same object when there were none. */
+  coreP: Prepared;
   artistP: Prepared;
   /** Every credited artist (real metadata only), for the disagreement
    * checks — see `bestCreditAgreement`. */
@@ -682,6 +717,8 @@ export function buildWanted(entry: PlaylistEntry): WantedEntry {
   const matchTitle = stripFeaturing(split.title) || split.title;
   // "Levels - Radio Edit" is a title and a version, not an artist and a title.
   const rightIsVersion = tokens(matchTitle).every((w) => VERSION_WORDS.has(w) || GENERIC_VERSION_WORDS.has(w));
+  const titleP = prepare(matchTitle);
+  const core = coreTitle(matchTitle);
   return {
     artist,
     title,
@@ -693,7 +730,8 @@ export function buildWanted(entry: PlaylistEntry): WantedEntry {
     // object lets the scorer skip a whole duplicate comparison per candidate.
     combinedP: artist ? prepare(`${artist} ${matchTitle}`) : rawP,
     rawP,
-    titleP: prepare(matchTitle),
+    titleP,
+    coreP: core === matchTitle ? titleP : prepare(core),
     artistP: prepare(artist ?? ""),
     creditsP: (entry.artists?.length ? entry.artists : artist ? [artist] : [])
       .map((a) => a.trim())
@@ -877,7 +915,17 @@ function scoreIdentity(want: WantedEntry, id: TrackIdentity, minScore = 0): Matc
 
   // When both sides actually have structured artist/title, score those
   // fields against each other too — far more precise than one flat string.
-  const titleScore = id.titleP.len ? preparedTextSimilarity(want.titleP, id.titleP, floor) : 0;
+  let titleScore = id.titleP.len ? preparedTextSimilarity(want.titleP, id.titleP, floor) : 0;
+  // Subtitles stripped from both (see `coreTitle`). Only when either side had
+  // one, so the common case costs nothing extra.
+  const hasCore = id.titleP.len > 0 && (want.coreP !== want.titleP || id.coreTitleP !== id.titleP);
+  if (hasCore && titleScore < 1) {
+    const core = preparedTextSimilarity(want.coreP, id.coreTitleP, floor);
+    // A one-word core is only evidence when it is the same word: "RITMO (Bad
+    // Boys For Life)" read 73% like Max Barskih "Ритми" on one letter.
+    const oneWord = want.coreP.tokens.length < 2 || id.coreTitleP.tokens.length < 2;
+    if (core > titleScore && (!oneWord || core >= 1)) titleScore = core;
+  }
   const artistScore =
     want.artist && id.artist ? preparedTextSimilarity(want.artistP, id.artistP, floor) : 0;
   if (want.artist && id.artist && id.title) {
@@ -907,6 +955,7 @@ function scoreIdentity(want: WantedEntry, id: TrackIdentity, minScore = 0): Matc
       const t = preparedTextSimilarity(want.titleP, id.titleP, floor);
       if (t > titleOnly) titleOnly = t;
     }
+    if (hasCore && titleScore > titleOnly) titleOnly = titleScore;
     titleOnly *= 0.98;
     if (titleOnly > best) {
       best = titleOnly;
@@ -936,7 +985,8 @@ function scoreIdentity(want: WantedEntry, id: TrackIdentity, minScore = 0): Matc
   // for most — is the ceiling. Exact (unpruned) title score, for the same
   // reason as `artistAgreement`.
   if (want.artist && id.artist && id.title) {
-    const titleAgree = artistAgreement(want.titleP, id.titleP);
+    let titleAgree = artistAgreement(want.titleP, id.titleP);
+    if (hasCore && titleAgree < 0.5) titleAgree = Math.max(titleAgree, artistAgreement(want.coreP, id.coreTitleP));
     if (titleAgree < 0.5) {
       // The main artist, not the best credit: a guest's name excuses an
       // artist tag, never a different title (T-Pain "Up Down" is not Flo

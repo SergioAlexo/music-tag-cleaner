@@ -3,6 +3,7 @@ import type { AudioFile, PlaylistEntry, TagData } from "../types";
 import {
   buildIdentity,
   buildWanted,
+  coreTitle,
   CONFIDENT_THRESHOLD,
   foldForMatch,
   matchPlaylist,
@@ -637,5 +638,53 @@ describe("several credited artists", () => {
     const tags = { [f.path]: tag({ artist: "T-Pain", title: "Up Down" }) };
     const [m] = matchPlaylist([entry(0, "Low (feat. T-Pain)", 232, undefined, undefined, ["Flo Rida", "T-Pain"])], [f], tags);
     expect(m.status).toBe("missing");
+  });
+});
+
+// From the owner's "מסיבת חנוכה" import (Dec 2026), replayed against the real
+// library: these were right files that only reached "confirm" or "missing".
+describe("DJ-pool edit labels and bracketed subtitles", () => {
+  it("a DJ intro/dirty edit is the song, not another version", () => {
+    expect(versionSignature("God's Plan (Intro - Dirty)").size).toBe(0);
+    expect(versionSignature("Push Up (Short Version)").size).toBe(0);
+    expect(versionSignature("Hangover (Clean Version)").size).toBe(0);
+    // A named remix still is one.
+    expect([...versionSignature("Despacito (B-Phisto Remix)")]).toContain("phisto");
+    const f = file("C:\m\Drake - God's Plan (Intro - Dirty).mp3", 199);
+    const tags = { [f.path]: tag({ artist: "Drake", title: "God's Plan (Intro - Dirty)" }) };
+    const [m] = matchPlaylist([entry(0, "God's Plan", 199, undefined, undefined, ["Drake"])], [f], tags);
+    expect(m.status).toBe("matched");
+  });
+
+  it("coreTitle drops subtitles but keeps part numbers", () => {
+    expect(coreTitle("Tokyo Drift (Fast & Furious)")).toBe("Tokyo Drift");
+    expect(coreTitle("Hey Baby (Drop It to the Floor)")).toBe("Hey Baby");
+    expect(coreTitle("Song (Part 2)")).toBe("Song (Part 2)");
+    expect(coreTitle("(Intro)")).toBe("(Intro)");
+  });
+
+  it("a subtitle on one side no longer hides the right file", () => {
+    const f = file("C:\m\Pitbull - Hey Baby.mp3", 234);
+    const tags = { [f.path]: tag({ artist: "Pitbull", title: "Hey Baby" }) };
+    const [m] = matchPlaylist(
+      [entry(0, "Hey Baby (Drop It to the Floor)", 234, undefined, undefined, ["Pitbull", "T-Pain"])],
+      [f],
+      tags,
+    );
+    expect(m.status).toBe("matched");
+  });
+
+  it("a one-word title is not stretched to a near spelling once subtitles go", () => {
+    const f = file("C:\m\Max Barskih - Ритми.mp3", 200);
+    const tags = { [f.path]: tag({ artist: "Max Barskih", title: "Ритми" }) };
+    const [m] = matchPlaylist([entry(0, "RITMO (Bad Boys For Life)", 200)], [f], tags);
+    expect(m.status).toBe("missing");
+  });
+
+  it("a different part is still a different track", () => {
+    const f = file("C:\m\Artist - Song.mp3", 200);
+    const tags = { [f.path]: tag({ artist: "Artist", title: "Song" }) };
+    const [m] = matchPlaylist([entry(0, "Song (Part 2)", 200, undefined, undefined, ["Artist"])], [f], tags);
+    expect(m.status).not.toBe("matched");
   });
 });

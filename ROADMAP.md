@@ -3686,3 +3686,31 @@ because it waited 183 days.
 2026.11.23. Rust: new `reports_youtubes_own_count_…` and 90-day boundary
 cases in `version_is_stale_…`; `cargo test ytmusic` 25 passed. tsc clean,
 vitest 514 passed.
+
+### 91. Matcher: DJ-pool edit labels, bracketed subtitles
+
+**What.** Replayed the matcher over the owner's real library (4,520 tracks)
+and all 9 saved import sessions, scoring it against the files picked by hand
+(`overrides`) and rejected (`denied`). On "מסיבת חנוכה" (103 tracks):
+
+- **DJ-pool edit labels are generic version words**: intro, outro, dirty,
+  clean, explicit, censored, short, quick, hit. "God's Plan (Intro -
+  Dirty)" and "Push Up (Short Version)" had cost right files the 0.82
+  one-sided-version factor and stopped at "confirm".
+- **`coreTitle`**: title-to-title comparisons also try both titles without
+  bracketed subtitles ("Tokyo Drift (Fast & Furious)", "Hey Baby (Drop It
+  to the Floor)"). A group with a digit or part/vol word stays ("Part 2").
+  Version agreement is still `versionFactor`'s job. A one-word core counts
+  only when it's the same word: "RITMO" read 73% like "Ритми".
+
+**Verification.** Replay, before → after, summed over the sessions: right
+and auto-accepted 53 → 57, right but only asked 58 → 56, owned but missed
+10 → 7, wrong picks 13 → 14. The extra wrong pick is "Tokyo Drift" with no
+artist data: two owned songs share the title, so it now asks (owner's file
+as an alternate) instead of showing nothing. Fixes seen: Tiësto "The
+Business" no longer proposes "The Motto"; К чёрту любовь and Седая ночь
+remixes are found. The remaining wrong picks on the latest list are two
+copies of one song where the owner preferred the other copy, which
+learned matches (89) cover. 5 entries had no metadata: YouTube reports
+those videos unavailable in the owner's region. vitest 519 passed (5 new
+in `ytMatch.test.ts`), tsc clean.
