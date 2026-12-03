@@ -551,3 +551,91 @@ describe("a typed Artist - Title line", () => {
     expect(m.candidates[0].path).toBe("C:/m/a.mp3");
   });
 });
+
+describe("ampersand and spelled-out letters", () => {
+  it("folds S&M, S & M, SNM and S N M to one word", () => {
+    for (const s of ["S&M", "S & M", "SNM", "S N M", "s&m"]) expect(normalizeForMatch(s)).toBe("snm");
+    expect(normalizeForMatch("R&B Thing")).toBe("rnb thing");
+    // Not between lone letters: left alone.
+    expect(normalizeForMatch("Simon & Garfunkel")).toBe("simon garfunkel");
+    expect(normalizeForMatch("A Boy")).toBe("a boy");
+  });
+
+  /** From the "For club" match log: YouTube "S&M" lost to Rihanna "SOS". */
+  it("matches Rihanna S&M to a file tagged SNM, not SOS", () => {
+    const snm = file("C:/music/Rihanna - SNM.mp3", 259);
+    const sos = file("C:/music/Rihanna - Sos.mp3", 249);
+    const tags = {
+      [snm.path]: tag({ artist: "Rihanna", title: "SNM" }),
+      [sos.path]: tag({ artist: "Rihanna", title: "Sos" }),
+    };
+    const [m] = matchPlaylist([entry(0, "S&M", 244, undefined, undefined, ["Rihanna"])], [snm, sos], tags);
+    expect(m.candidates[0].path).toBe(snm.path);
+  });
+});
+
+describe("learned decisions", () => {
+  const g6a = file("C:/music/Far East Movement - Like A G6 (Extended).mp3", 275);
+  const g6b = file("C:/music/Far East Movement - Like A G6 (Clean).mp3", 256);
+  const tags = {
+    [g6a.path]: tag({ artist: "Far East Movement", title: "Like A G6" }),
+    [g6b.path]: tag({ artist: "Far East Movement", title: "Like A G6" }),
+  };
+  const g6 = entry(0, "Like A G6", 217, undefined, undefined, ["Far East Movement"]);
+
+  it("without memory two equal copies can only be asked about", () => {
+    const [m] = matchPlaylist([g6], [g6a, g6b], tags);
+    expect(m.status).not.toBe("matched");
+  });
+
+  it("an earlier pick is accepted outright, even below the confident bar", () => {
+    const [m] = matchPlaylist([g6], [g6a, g6b], tags, {
+      learned: () => ({ pick: g6a.path, deny: new Set() }),
+    });
+    expect(m.status).toBe("matched");
+    expect(m.candidates[0]).toMatchObject({ path: g6a.path, learned: true });
+  });
+
+  it("an earlier rejection is never offered again", () => {
+    const [m] = matchPlaylist([g6], [g6a, g6b], tags, {
+      learned: () => ({ pick: null, deny: new Set([g6b.path]) }),
+    });
+    expect(m.candidates.map((c) => c.path)).toEqual([g6a.path]);
+  });
+
+  it("a remembered file claims it before a better-scoring entry can", () => {
+    const other = entry(1, "Like A G6", 256, undefined, undefined, ["Far East Movement"]);
+    const res = matchPlaylist([g6, other], [g6a, g6b], tags, {
+      learned: (e) => (e.videoId === g6.videoId ? { pick: g6b.path, deny: new Set() } : { pick: null, deny: new Set() }),
+    });
+    expect(res[0].candidates[0].path).toBe(g6b.path);
+    expect(res[1].candidates[0].path).toBe(g6a.path);
+  });
+
+  it("a remembered file that left the collection is ignored", () => {
+    const [m] = matchPlaylist([g6], [g6a, g6b], tags, {
+      learned: () => ({ pick: "C:/gone.mp3", deny: new Set() }),
+    });
+    expect(m.candidates.every((c) => !c.learned)).toBe(true);
+  });
+});
+
+describe("several credited artists", () => {
+  it("a file tagged with the guest artist is not treated as someone else's song", () => {
+    const f = file("C:/music/Charli Xcx - I Love It.mp3", 161);
+    const tags = { [f.path]: tag({ artist: "Charli Xcx", title: "I Love It" }) };
+    const [m] = matchPlaylist(
+      [entry(0, "I Love It (feat. Charli XCX)", 158, undefined, undefined, ["Icona Pop", "Charli xcx"])],
+      [f],
+      tags,
+    );
+    expect(m.status).toBe("matched");
+  });
+
+  it("a guest's other song still doesn't pass on the shared name", () => {
+    const f = file("C:/music/T-Pain - Up Down.mp3", 232);
+    const tags = { [f.path]: tag({ artist: "T-Pain", title: "Up Down" }) };
+    const [m] = matchPlaylist([entry(0, "Low (feat. T-Pain)", 232, undefined, undefined, ["Flo Rida", "T-Pain"])], [f], tags);
+    expect(m.status).toBe("missing");
+  });
+});

@@ -919,9 +919,164 @@ pub async fn delete_import_session(app: AppHandle, key: String) -> Result<(), St
     .map_err(|_| "Deleting the import session failed unexpectedly".to_string())?
 }
 
+/// One remembered import decision (see `src/lib/ytLearned.ts`). `kind` is
+/// "pick" (this key is that file) or "deny" (this key is never that file).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LearnedMatch {
+    pub key: String,
+    pub path: String,
+    pub kind: String,
+}
+
+/// What one click changes in the learned decisions.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LearnedChange {
+    pub keys: Vec<String>,
+    /// "pick", "deny" or "forget" (drop everything known about these keys).
+    pub kind: String,
+    #[serde(default)]
+    pub paths: Vec<String>,
+}
+
+fn read_learned(conn: &Connection, keys: &[String]) -> Result<Vec<LearnedMatch>, String> {
+    let mut stmt = conn
+        .prepare("SELECT key, path, kind FROM yt_learned_match WHERE key = ?1")
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for key in keys {
+        let rows = stmt
+            .query_map(rusqlite::params![key], |r| {
+                Ok(LearnedMatch { key: r.get(0)?, path: r.get(1)?, kind: r.get(2)? })
+            })
+            .map_err(|e| e.to_string())?;
+        out.extend(rows.filter_map(Result::ok));
+    }
+    Ok(out)
+}
+
+fn apply_learned(conn: &mut Connection, changes: &[LearnedChange]) -> Result<(), String> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    for change in changes {
+        for key in &change.keys {
+            match change.kind.as_str() {
+                "forget" => {
+                    tx.execute("DELETE FROM yt_learned_match WHERE key = ?1", rusqlite::params![key])
+                        .map_err(|e| e.to_string())?;
+                }
+                // A key names one song, so a new pick replaces the old one,
+                // and picking a file takes back an earlier "not this one".
+                "pick" => {
+                    for path in &change.paths {
+                        tx.execute(
+                            "DELETE FROM yt_learned_match WHERE key = ?1 AND (kind = 'pick' OR path = ?2)",
+                            rusqlite::params![key, path],
+                        )
+                        .map_err(|e| e.to_string())?;
+                        tx.execute(
+                            "INSERT INTO yt_learned_match (key, path, kind, updated_at) VALUES (?1, ?2, 'pick', ?3)",
+                            rusqlite::params![key, path, now],
+                        )
+                        .map_err(|e| e.to_string())?;
+                    }
+                }
+                // Denying the file that was picked un-learns the pick.
+                "deny" => {
+                    for path in &change.paths {
+                        tx.execute(
+                            "INSERT OR REPLACE INTO yt_learned_match (key, path, kind, updated_at) VALUES (?1, ?2, 'deny', ?3)",
+                            rusqlite::params![key, path, now],
+                        )
+                        .map_err(|e| e.to_string())?;
+                        tx.execute(
+                            "DELETE FROM yt_learned_match WHERE key = ?1 AND path = ?2 AND kind = 'pick'",
+                            rusqlite::params![key, path],
+                        )
+                        .map_err(|e| e.to_string())?;
+                    }
+                }
+                other => return Err(format!("Unknown learned-match change: {other}")),
+            }
+        }
+    }
+    tx.commit().map_err(|e| e.to_string())
+}
+
+/// Every remembered decision for the given keys.
+#[tauri::command]
+pub async fn learned_matches_get(app: AppHandle, keys: Vec<String>) -> Result<Vec<LearnedMatch>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = crate::commands::library_index::open_db(&app)?;
+        read_learned(&conn, &keys)
+    })
+    .await
+    .map_err(|_| "Reading learned matches failed unexpectedly".to_string())?
+}
+
+/// Records decisions in one transaction, in the order given.
+#[tauri::command]
+pub async fn learned_matches_record(app: AppHandle, changes: Vec<LearnedChange>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut conn = crate::commands::library_index::open_db(&app)?;
+        apply_learned(&mut conn, &changes)
+    })
+    .await
+    .map_err(|_| "Saving learned matches failed unexpectedly".to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn learned_db() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE yt_learned_match (key TEXT NOT NULL, path TEXT NOT NULL, kind TEXT NOT NULL,
+             updated_at INTEGER NOT NULL, PRIMARY KEY (key, path, kind));",
+        )
+        .unwrap();
+        conn
+    }
+
+    fn change(kind: &str, keys: &[&str], paths: &[&str]) -> LearnedChange {
+        LearnedChange {
+            keys: keys.iter().map(|s| s.to_string()).collect(),
+            kind: kind.to_string(),
+            paths: paths.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    fn learned(conn: &Connection, key: &str) -> Vec<(String, String)> {
+        let mut v: Vec<_> = read_learned(conn, &[key.to_string()])
+            .unwrap()
+            .into_iter()
+            .map(|m| (m.kind, m.path))
+            .collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn a_new_pick_replaces_the_old_and_lifts_a_deny_of_the_same_file() {
+        let mut conn = learned_db();
+        apply_learned(&mut conn, &[change("pick", &["v:1", "s:a|b"], &["A.mp3"])]).unwrap();
+        apply_learned(&mut conn, &[change("deny", &["v:1"], &["B.mp3"])]).unwrap();
+        apply_learned(&mut conn, &[change("pick", &["v:1"], &["B.mp3"])]).unwrap();
+        assert_eq!(learned(&conn, "v:1"), vec![("pick".into(), "B.mp3".into())]);
+        assert_eq!(learned(&conn, "s:a|b"), vec![("pick".into(), "A.mp3".into())]);
+    }
+
+    #[test]
+    fn denying_the_picked_file_unlearns_it_and_forget_clears_the_key() {
+        let mut conn = learned_db();
+        apply_learned(&mut conn, &[change("pick", &["v:1"], &["A.mp3"])]).unwrap();
+        apply_learned(&mut conn, &[change("deny", &["v:1"], &["A.mp3"])]).unwrap();
+        assert_eq!(learned(&conn, "v:1"), vec![("deny".into(), "A.mp3".into())]);
+        apply_learned(&mut conn, &[change("forget", &["v:1"], &[])]).unwrap();
+        assert!(learned(&conn, "v:1").is_empty());
+        assert!(apply_learned(&mut conn, &[change("nope", &["v:1"], &[])]).is_err());
+    }
 
     #[test]
     fn a_playlist_url_must_be_an_http_link() {

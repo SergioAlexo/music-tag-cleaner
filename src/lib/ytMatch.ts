@@ -76,6 +76,12 @@ function stripTitleNoise(title: string): string {
  * Two stylings are folded because token comparison can't see through them:
  * dotted initials ("D.J. Smash" = "DJ Smash", "R.E.M." = "REM") and a dollar
  * sign used as an S ("GAYAZOV$ BROTHER$", "A$AP").
+ *
+ * A third: an ampersand between two single letters is the word "n", and the
+ * letters run together — "S&M", "S & M", "SNM" and "S N M" (all four are in
+ * the owner's library for the same Rihanna song) fold to "snm", "R&B" to
+ * "rnb". Without it YouTube's "S&M" read as the tokens "s m" and lost to
+ * Rihanna "SOS" on edit distance.
  */
 export function normalizeForMatch(value: string): string {
   return value
@@ -84,8 +90,11 @@ export function normalizeForMatch(value: string): string {
     .toLowerCase()
     .replace(/(?<![\p{L}\p{N}])\p{L}(?:\.\p{L})+(?![\p{L}\p{N}])/gu, (m) => m.replace(/\./g, ""))
     .replace(/(?<=\p{L})\$/gu, "s")
+    .replace(/(?<![\p{L}\p{N}])(\p{L})\s*&\s*(\p{L})(?![\p{L}\p{N}])/gu, "$1n$2")
     .replace(/\bfeat\.?\b|\bft\.?\b/g, " ")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
+    // "S N M": a run of three or more lone letters is one spelled-out word.
+    .replace(/(?<![\p{L}\p{N}])\p{L}(?: \p{L}){2,}(?![\p{L}\p{N}])/gu, (m) => m.replace(/ /g, ""))
     .trim();
 }
 
@@ -646,6 +655,9 @@ export interface WantedEntry {
   rawP: Prepared;
   titleP: Prepared;
   artistP: Prepared;
+  /** Every credited artist (real metadata only), for the disagreement
+   * checks — see `bestCreditAgreement`. */
+  creditsP: Prepared[];
   /** The two sides of an "Artist - Title" line that has no metadata artist,
    * or null. Which side is the artist is never assumed: it is only acted on
    * where a library file's own tags say so (see `judgeSplit`). */
@@ -683,6 +695,10 @@ export function buildWanted(entry: PlaylistEntry): WantedEntry {
     rawP,
     titleP: prepare(matchTitle),
     artistP: prepare(artist ?? ""),
+    creditsP: (entry.artists?.length ? entry.artists : artist ? [artist] : [])
+      .map((a) => a.trim())
+      .filter(Boolean)
+      .map(prepare),
     split:
       !artist && split.artist && !rightIsVersion
         ? { left: prepare(split.artist), right: prepare(matchTitle) }
@@ -699,6 +715,9 @@ export interface MatchCandidate {
   durationDelta: number | null;
   /** Which of the file's identities produced the winning score. */
   via: MatchVia;
+  /** The owner chose this file for this song in an earlier import (see
+   * `ytLearned.ts`) — accepted whatever its score. */
+  learned?: boolean;
 }
 
 export type MatchStatus = "matched" | "ambiguous" | "missing";
@@ -770,6 +789,23 @@ function artistAgreement(a: Prepared, b: Prepared): number {
   }
   const contained = inter / Math.min(a.weight, b.weight);
   return contained > sim ? contained : sim;
+}
+
+/**
+ * How well the file's artist tag agrees with *any* credited artist. The
+ * structured score still uses the first one, but "this is someone else's
+ * song" must not fire on a guest: YouTube Music credits "I Love It" to Icona
+ * Pop and Charli XCX, and the owner's copy is tagged Charli XCX — which used
+ * to cost it the 0.7 mismatch penalty and leave a right match at 75%.
+ */
+function bestCreditAgreement(want: WantedEntry, id: TrackIdentity): number {
+  let best = artistAgreement(want.artistP, id.artistP);
+  for (const c of want.creditsP) {
+    if (best >= 1) break;
+    const a = artistAgreement(c, id.artistP);
+    if (a > best) best = a;
+  }
+  return best;
 }
 
 /** Below this two names count as plainly different. */
@@ -887,7 +923,8 @@ function scoreIdentity(want: WantedEntry, id: TrackIdentity, minScore = 0): Matc
   // Music metadata only (never a channel guess), so it is safe to trust.
   // A penalty rather than a veto: mis-tagged artist fields exist, and those
   // should still show up as a candidate to confirm.
-  if (want.artist && id.artist && artistAgreement(want.artistP, id.artistP) < 0.5) {
+  const creditAgree = want.artist && id.artist ? bestCreditAgreement(want, id) : 0;
+  if (want.artist && id.artist && creditAgree < 0.5) {
     best *= ARTIST_MISMATCH_FACTOR;
   }
 
@@ -901,6 +938,9 @@ function scoreIdentity(want: WantedEntry, id: TrackIdentity, minScore = 0): Matc
   if (want.artist && id.artist && id.title) {
     const titleAgree = artistAgreement(want.titleP, id.titleP);
     if (titleAgree < 0.5) {
+      // The main artist, not the best credit: a guest's name excuses an
+      // artist tag, never a different title (T-Pain "Up Down" is not Flo
+      // Rida "Low (feat. T-Pain)").
       const ceiling = titleAgree * 0.62 + artistAgreement(want.artistP, id.artistP) * 0.38;
       if (best > ceiling) best = ceiling;
     }
@@ -1043,8 +1083,12 @@ export function matchPlaylist(
   entries: PlaylistEntry[],
   files: AudioFile[],
   tags: Record<string, TagData>,
-  /** Escape hatch for the tests that check the shortlist changes nothing. */
-  options?: { exhaustive?: boolean },
+  options?: {
+    /** Escape hatch for the tests that check the shortlist changes nothing. */
+    exhaustive?: boolean;
+    /** The owner's earlier decisions about an entry (see `ytLearned.ts`). */
+    learned?: (entry: PlaylistEntry) => { pick: string | null; deny: Set<string> };
+  },
 ): EntryMatch[] {
   const identities = files.map((f) => buildIdentity(f, tags[f.path]));
 
@@ -1082,9 +1126,23 @@ export function matchPlaylist(
 
     // Survivors may carry lower-bound sub-scores from pruned comparisons,
     // so re-score them exactly. There are at most MAX_CANDIDATES of them.
-    const candidates = top
+    let candidates = top
       .map((c) => scoreIdentity(want, byPath.get(c.path)!, 0))
       .sort((a, b) => b.score - a.score);
+
+    // What the owner decided about this song before. A file they rejected
+    // is never offered again; the file they chose goes first even when the
+    // scorer would never have found it (a hand pick from the search dock).
+    // A remembered file no longer in the collection is simply ignored.
+    const learned = options?.learned?.(entry);
+    if (learned) {
+      if (learned.deny.size) candidates = candidates.filter((c) => !learned.deny.has(c.path));
+      const id = learned.pick ? byPath.get(learned.pick) : undefined;
+      if (id) {
+        const chosen = { ...scoreIdentity(want, id, 0), learned: true };
+        candidates = [chosen, ...candidates.filter((c) => c.path !== id.path)];
+      }
+    }
 
     return { entry, candidates };
   });
@@ -1092,9 +1150,10 @@ export function matchPlaylist(
   // Greedy global assignment — one file backs at most one entry.
   const pairs: { e: number; c: MatchCandidate }[] = [];
   perEntry.forEach((p, e) => {
-    for (const c of p.candidates) if (c.score >= AMBIGUOUS_THRESHOLD) pairs.push({ e, c });
+    for (const c of p.candidates) if (c.learned || c.score >= AMBIGUOUS_THRESHOLD) pairs.push({ e, c });
   });
-  pairs.sort((a, b) => b.c.score - a.c.score);
+  // The owner's own earlier answers claim their files first.
+  pairs.sort((a, b) => Number(!!b.c.learned) - Number(!!a.c.learned) || b.c.score - a.c.score);
 
   const assigned = new Map<number, MatchCandidate>();
   const claimed = new Set<string>();
@@ -1113,7 +1172,7 @@ export function matchPlaylist(
       : candidates;
     const status: MatchStatus = !winner
       ? "missing"
-      : winner.score >= CONFIDENT_THRESHOLD
+      : winner.learned || winner.score >= CONFIDENT_THRESHOLD
         ? "matched"
         : "ambiguous";
     return { entry, status, candidates: ordered };

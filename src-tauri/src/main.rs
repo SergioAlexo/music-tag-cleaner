@@ -267,6 +267,8 @@ fn main() {
             commands::ytmusic::list_import_sessions,
             commands::ytmusic::rename_import_session,
             commands::ytmusic::delete_import_session,
+            commands::ytmusic::learned_matches_get,
+            commands::ytmusic::learned_matches_record,
             commands::ytmusic::find_ytmusic_link,
             commands::library_index::library_roots,
             commands::library_index::set_library_roots,

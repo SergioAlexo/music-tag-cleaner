@@ -3619,3 +3619,49 @@ behaviour (`yt-dlp -- --version` → "not a valid URL"). Not click-tested in
 `npm run tauri dev` or the installed app.
 
 Merged into master on 2026-12-01 (branch `bugfix-pass`, written 2026-11-26 and never merged before). Its `lyrics.rs` `first_marker` fix replaced item 87's ASCII-fold version of the same crash fix.
+
+### 89. YouTube import learns from your clicks; S&M, guest artists, double-use warning
+
+**What/why.** Reviewed the owner's real match data: the saved "For club"
+match log (Nov 19, 52 tracks) and the "(Dance) Wedding Music" session
+(70 tracks, replayed against the 4,263-track library index with real YouTube
+Music artists fetched for every entry). Four of the six For-club
+corrections were already fixed by §78. What was left in both was not the
+scorer guessing wrong but the library holding several copies of a song
+(radio edit / extended / remix, "SNM" vs "S N M") where only the owner can say
+which one — and saying it again on every playlist.
+
+**How.**
+- **Learned decisions** (`src/lib/ytLearned.ts`, `yt_learned_match` table,
+  `learned_matches_get` / `learned_matches_record` in `ytmusic.rs`). Every
+  confirm, alternate pick and search-dock pick is remembered as a "pick";
+  every deny / "I don't have it" as a "deny"; Reset forgets. Keyed by video
+  id (`v:`, typed lines included — their id is a hash of the text) and, when
+  real YouTube Music artist metadata exists, by song (`s:artist|title`,
+  folded) so another upload of the same song benefits. `matchPlaylist`
+  takes `options.learned`: a remembered pick goes first, is accepted as
+  matched whatever its score, and claims its file before the greedy
+  assignment; remembered denials are never offered. A remembered file no
+  longer in the collection is ignored. Loaded when the list's songs change,
+  not per click (a click is already in the session's own decisions, and a
+  full re-match per click would stall a 4k library).
+- **Match log** gains a `remembered` action/summary column.
+- **S&M**: `normalizeForMatch` folds letter-&-letter to "n" and joins runs of
+  three or more lone letters, so "S&M" = "S & M" = "SNM" = "S N M", "R&B" =
+  "RnB".
+- **Guest artists**: the artist-mismatch penalty checks every credited
+  artist, not just the first (Icona Pop "I Love It" vs a file tagged Charli
+  XCX). The same-artist/different-title cap still uses the main artist, so
+  a guest's *other* song isn't offered.
+- **Double use**: matching a file from the search dock that already backs
+  another row says so. The Wedding session had "Let It Rock", "Good Girls Go
+  Bad" and "Evacuate the Dancefloor" all set to Rihanna "Disturbia" (picked
+  Sep 23, the drag-dock era); those overrides are still in that session.
+
+**Verification.** vitest 517 passed (new cases in `ytMatch.test.ts`,
+`ytLearned.test.ts`); two Rust tests for the learned table. Replays of real
+data: For club first import 3 rows to confirm (originally 6 interventions,
+3 of them wrong picks), second import 0, wrong picks 0. Wedding with real
+artists: the title-only near misses ("Everybody Talks" → Nicki Minaj
+"Everybody" at 0.82, "Take Me Out" → "Take Me Up" at 0.80, "Misery
+Business" → Chris Brown) no longer get proposed; matched 32 → 33.

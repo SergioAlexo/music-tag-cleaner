@@ -18,6 +18,9 @@ import { buildWanted, CONFIDENT_THRESHOLD } from "./ytMatch";
 export type MatchAction =
   /** Scored above the confident threshold and was taken as-is. */
   | "auto-accepted"
+  /** Taken as-is because the owner chose this file for this song in an
+   * earlier import (see `ytLearned.ts`). */
+  | "remembered"
   /** Matcher was unsure; the user accepted the top suggestion anyway. */
   | "confirmed"
   /** The user picked a different candidate than the one proposed. */
@@ -83,6 +86,8 @@ export interface MatchLog {
     matched: number;
     missing: number;
     autoAccepted: number;
+    /** Answered from an earlier import's decision. */
+    remembered: number;
     confirmed: number;
     corrected: number;
     denied: number;
@@ -120,6 +125,7 @@ function classify(
   }
   if (state.fromSearch[videoId]) return { action: "picked-from-search", disagreed: true };
   if (proposed && finalPath !== proposed.path) return { action: "corrected", disagreed: true };
+  if (!wasOverridden && proposed?.learned) return { action: "remembered", disagreed: false };
   if (!wasOverridden && match.status === "matched") return { action: "auto-accepted", disagreed: false };
   return { action: "confirmed", disagreed: match.status !== "matched" };
 }
@@ -191,6 +197,7 @@ export function buildMatchLog(
       matched: entries.filter((e) => e.finalPath).length,
       missing: entries.filter((e) => !e.finalPath).length,
       autoAccepted: count("auto-accepted"),
+      remembered: count("remembered"),
       confirmed: count("confirmed"),
       corrected: count("corrected") + count("picked-from-search"),
       denied: count("denied"),
@@ -222,11 +229,11 @@ export function matchLogToMarkdown(log: MatchLog): string {
   L.push("");
   L.push("## Summary");
   L.push("");
-  L.push(`| Total | Matched | Missing | Auto | Confirmed | Corrected | Denied | Disagreement |`);
-  L.push(`| --- | --- | --- | --- | --- | --- | --- | --- |`);
+  L.push(`| Total | Matched | Missing | Auto | Remembered | Confirmed | Corrected | Denied | Disagreement |`);
+  L.push(`| --- | --- | --- | --- | --- | --- | --- | --- | --- |`);
   L.push(
     `| ${log.summary.total} | ${log.summary.matched} | ${log.summary.missing} | ` +
-      `${log.summary.autoAccepted} | ${log.summary.confirmed} | ${log.summary.corrected} | ` +
+      `${log.summary.autoAccepted} | ${log.summary.remembered} | ${log.summary.confirmed} | ${log.summary.corrected} | ` +
       `${log.summary.denied} | ${pct(log.summary.disagreementRate)} |`,
   );
   L.push("");

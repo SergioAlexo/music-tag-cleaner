@@ -117,6 +117,13 @@ CREATE TABLE IF NOT EXISTS yt_entry_meta (
     json TEXT NOT NULL,
     fetched_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS yt_learned_match (
+    key TEXT NOT NULL,
+    path TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (key, path, kind)
+);
 CREATE TABLE IF NOT EXISTS rekordbox_track (
     path_lower TEXT PRIMARY KEY,
     bpm REAL,

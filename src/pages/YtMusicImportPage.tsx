@@ -57,6 +57,15 @@ import {
   type MatchCandidate,
 } from "../lib/ytMatch";
 import { buildMatchLog, matchLogToMarkdown, type DecisionState } from "../lib/ytMatchLog";
+import {
+  applyLearnedChanges,
+  indexLearned,
+  learnedFor,
+  learnedKeysFor,
+  type LearnedChange,
+  type LearnedIndex,
+  type LearnedRow,
+} from "../lib/ytLearned";
 import { parseImportInput, shortHash } from "../lib/ytListInput";
 import { linkLooksRight, runLimited, type FoundLink } from "../lib/ytLinks";
 import {
@@ -258,6 +267,11 @@ export function YtMusicImportPage({
   const [candIndex, setCandIndex] = useState<Record<string, number>>({});
   /** videoIds whose match was picked by hand in the search dock. */
   const [fromSearch, setFromSearch] = useState<Record<string, boolean>>({});
+  /** Decisions remembered from every earlier import (see `ytLearned.ts`),
+   * for the songs in this list. Loaded when the list's songs change — not
+   * after each click: a click is already in this session's own decisions,
+   * and re-matching a big library on every click would stall the page. */
+  const [learned, setLearned] = useState<LearnedIndex | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   /** videoIds ticked for copying — nothing to do with match decisions. */
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -548,13 +562,53 @@ export function YtMusicImportPage({
    * `files`) re-matches automatically, and the explicit Re-match button is
    * just a way to force it.
    */
+  const learnedOption = { learned: (e: PlaylistEntry) => learnedFor(learned, e) };
+
   useEffect(() => {
     if (!playlist?.entries.length) {
       setMatches(null);
       return;
     }
-    setMatches(matchPlaylist(playlist.entries, files, tags));
-  }, [playlist, files, tags]);
+    setMatches(matchPlaylist(playlist.entries, files, tags, learnedOption));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playlist, files, tags, learned]);
+
+  /** The keys of every song on screen. Changes when the list does, and when
+   * YouTube Music artist metadata arrives (which adds the song keys). */
+  const learnedKeys = useMemo(
+    () => (playlist?.entries.length ? JSON.stringify([...new Set(playlist.entries.flatMap(learnedKeysFor))].sort()) : ""),
+    [playlist],
+  );
+  useEffect(() => {
+    if (!learnedKeys) {
+      setLearned(null);
+      return;
+    }
+    let stale = false;
+    invoke<LearnedRow[]>("learned_matches_get", { keys: JSON.parse(learnedKeys) })
+      .then((rows) => {
+        if (stale) return;
+        // An empty answer must not replace an empty index: a new object
+        // would re-run the whole match for nothing.
+        setLearned((prev) => (!rows.length && !prev?.pick.size && !prev?.deny.size ? prev : indexLearned(rows)));
+      })
+      .catch(() => {
+        // Best-effort: without it the matcher just works as before.
+      });
+    return () => {
+      stale = true;
+    };
+  }, [learnedKeys]);
+
+  /** Remembers a decision for every later import. Fire-and-forget: the
+   * click has already taken effect in this session. */
+  const remember = (entry: PlaylistEntry, kind: LearnedChange["kind"], paths: string[] = []) => {
+    const changes: LearnedChange[] = [{ keys: learnedKeysFor(entry), kind, paths }];
+    invoke("learned_matches_record", { changes }).catch((e) =>
+      notify(`Could not remember that decision: ${String(e)}`, "error"),
+    );
+    return changes;
+  };
 
   /**
    * Fetches real per-track YouTube Music metadata (artist/album/year) for a
@@ -860,7 +914,7 @@ export function YtMusicImportPage({
     const override = overrides[m.entry.videoId];
     if (override !== undefined) return override || null;
     const shown = shownCandidate(m);
-    return shown && shown.score >= CONFIDENT_THRESHOLD ? shown.path : null;
+    return shown && (shown.learned || shown.score >= CONFIDENT_THRESHOLD) ? shown.path : null;
   };
 
   const effectiveStatus = (m: EntryMatch): EffectiveStatus => {
@@ -990,6 +1044,7 @@ export function YtMusicImportPage({
     const shown = shownCandidate(m);
     if (shown) {
       setOverride(m.entry.videoId, shown.path);
+      remember(m.entry, "pick", [shown.path]);
       logDecision("Confirmed", m);
       advanceFocus(m.entry.videoId);
     }
@@ -1004,6 +1059,7 @@ export function YtMusicImportPage({
     if (!shown) return;
     const id = m.entry.videoId;
     logDecision("Denied", m, { deniedPath: shown.path });
+    remember(m.entry, "deny", [shown.path]);
     setDenied((prev) => ({ ...prev, [id]: [...(prev[id] ?? []), shown.path] }));
     setCandIndex((prev) => ({ ...prev, [id]: 0 }));
     setOverrides((prev) => {
@@ -1025,6 +1081,7 @@ export function YtMusicImportPage({
   const denyCandidatePath = (m: EntryMatch, path: string) => {
     const id = m.entry.videoId;
     setDenied((prev) => ({ ...prev, [id]: [...(prev[id] ?? []), path] }));
+    remember(m.entry, "deny", [path]);
     logDecision("Denied", m, { deniedPath: path });
   };
 
@@ -1036,6 +1093,7 @@ export function YtMusicImportPage({
     const allPaths = m.candidates.map((c) => c.path);
     setDenied((prev) => ({ ...prev, [id]: [...new Set([...(prev[id] ?? []), ...allPaths])] }));
     setOverride(id, "");
+    remember(m.entry, "deny", allPaths);
     logDecision("Marked missing", m);
     advanceFocus(id);
   };
@@ -1045,6 +1103,7 @@ export function YtMusicImportPage({
    * arrows on the row itself. */
   const chooseVariant = (m: EntryMatch, path: string) => {
     setOverride(m.entry.videoId, path);
+    remember(m.entry, "pick", [path]);
     logDecision("Chose alternate version", m, { path });
   };
 
@@ -1056,6 +1115,10 @@ export function YtMusicImportPage({
       return next;
     };
     logDecision("Reset to automatic match", m);
+    // "Automatic" means without the earlier answer too — forgotten here and
+    // for every later import. Rare enough that the re-match it causes is fine.
+    const forget = remember(m.entry, "forget");
+    setLearned((prev) => (prev ? applyLearnedChanges(prev, forget) : prev));
     setOverrides(drop);
     setDenied(drop);
     setCandIndex(drop);
@@ -1141,7 +1204,7 @@ export function YtMusicImportPage({
     setRematching(true);
     const started = Date.now();
     try {
-      const next = matchPlaylist(playlist.entries, files, tags);
+      const next = matchPlaylist(playlist.entries, files, tags, learnedOption);
       setMatches(next);
       const byStatus = { matched: 0, ambiguous: 0, missing: 0 };
       for (const m of next) byStatus[m.status]++;
@@ -2167,6 +2230,22 @@ export function YtMusicImportPage({
             }
             assignFromSearch(focusedId, p);
             const row = matches?.find((m) => m.entry.videoId === focusedId);
+            if (row) remember(row.entry, "pick", [p]);
+            // One file backing several rows is almost always a pick landing
+            // on the wrong row: a saved session had "Let It Rock", "Good
+            // Girls Go Bad" and "Evacuate the Dancefloor" all set to Rihanna
+            // "Disturbia". Allowed (a medley can be), but never silently.
+            const others = (matches ?? []).filter(
+              (m) => m.entry.videoId !== focusedId && resolvedPath(m) === p,
+            );
+            if (others.length) {
+              notify(
+                `${flatLabel(p)} is also matched to ${others
+                  .map((m) => `row ${m.entry.index + 1} "${m.entry.title}"`)
+                  .join(", ")} — check that's intended`,
+                "info",
+              );
+            }
             notify(`Matched to ${flatLabel(p)}`, "success", {
               details: {
                 action: "Matched by hand search",
