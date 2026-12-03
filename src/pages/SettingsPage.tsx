@@ -1229,7 +1229,7 @@ export function SettingsPage({
             <div className="mb-1 text-sm font-medium">Foreign alphabets</div>
             <p className="mb-2 text-xs text-muted-foreground">
               AI Clean always keeps Cyrillic, Hebrew and every other alphabet exactly as written.
-              To write names in Latin letters, use the Cyrillic ⇄ Latin and Hebrew ⇄ Latin buttons:
+              To write names in Latin letters, use the Cyrillic, Hebrew and More scripts ⇄ Latin buttons:
               they use your name list in the Cyrillic / Hebrew ⇄ Latin card and show a preview first.
             </p>
           </div>
@@ -1784,7 +1784,7 @@ export function SettingsPage({
           </Row>
           <Row
             label="Strict file names"
-            hint='Rename to Standard folds accents away and drops punctuation, keeping letters, numbers and spaces — e.g. "Beyonce - Halo - 000123" instead of "Beyoncé - Halo! - 000123". Cyrillic and Hebrew are always written in Latin letters in file names (official spellings from Cyrillic / Hebrew ⇄ Latin below), whether this is on or not.'
+            hint='Rename to Standard folds accents away and drops punctuation, keeping letters, numbers and spaces — e.g. "Beyonce - Halo - 000123" instead of "Beyoncé - Halo! - 000123". Cyrillic, Hebrew, Korean, Chinese, Japanese kana, Georgian and Armenian are always written in Latin letters in file names (official spellings from Cyrillic / Hebrew ⇄ Latin below), whether this is on or not.'
           >
             <Toggle
               checked={settings.strictFilenames}
@@ -2055,16 +2055,16 @@ function CyrLatinCard({
     <Card>
       <CardHeader
         title="Cyrillic / Hebrew ⇄ Latin"
-        hint="For Russian, Ukrainian and Israeli music (two toolbar buttons, one per script): one Latin spelling per artist, plus a search alias in both scripts so typing either finds the track in Rekordbox"
+        hint="For Russian, Ukrainian, Israeli and Asian/Caucasian music (Cyrillic, Hebrew and More scripts ⇄ Latin buttons): one Latin spelling per artist, plus a search alias in both scripts so typing either finds the track in Rekordbox"
       />
       <div className="divide-y">
         <Row
           label="Artists to Latin"
-          hint='Rewrite Cyrillic and Hebrew artist tags in Latin, using the official spelling when known ("Скриптонит" → "Scriptonite", "עומר אדם" → "Omer Adam"), otherwise Russian/Ukrainian transliteration or a Hebrew guess you check first'
+          hint='Rewrite artist tags in Latin, using the official spelling when known ("Скриптонит" → "Scriptonite", "עומר אדם" → "Omer Adam", "周杰伦" → "Jay Chou"), otherwise Russian/Ukrainian transliteration, pinyin, Korean Revised Romanization, Japanese kana Hepburn, Georgian or Armenian spelling, or a Hebrew guess you check first'
         >
           <Toggle checked={settings.cyrLatinConvertArtist} onChange={(v) => set("cyrLatinConvertArtist", v)} />
         </Row>
-        <Row label="Titles to Latin" hint="Rewrite Cyrillic and Hebrew titles in Latin too. Hebrew is written without vowels, so a Hebrew title not in your spellings below is a guess that starts unticked. The search alias still keeps the original title, so typing it finds the track">
+        <Row label="Titles to Latin" hint="Rewrite titles in Latin too. Hebrew is written without vowels and Japanese kanji have several readings each, so such a title not in your spellings below starts unticked to check. The search alias still keeps the original title, so typing it finds the track">
           <Toggle checked={settings.cyrLatinConvertTitle} onChange={(v) => set("cyrLatinConvertTitle", v)} />
         </Row>
         <Row

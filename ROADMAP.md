@@ -3772,3 +3772,35 @@ the `transliterate_scripts` argument is removed from `ai_clean_batch`,
 **Verification.** `cargo test ai_tests` 11 passed (new
 `clean_prompt_never_asks_to_transliterate`); vitest 529 passed;
 `npm run build` clean.
+
+
+### 94. More scripts ⇄ Latin: Japanese, Chinese, Korean, Georgian, Armenian
+
+**What.** A third button next to Cyrillic ⇄ Latin and Hebrew ⇄ Latin, with
+the same settings, name list, search alias and preview. All in code
+(`src/lib/worldScripts.ts`), never AI (see 93):
+
+- **Korean**: Revised Romanization, with a final consonant carried into a
+  following vowel and ㄴ/ㄹ+ㄹ as "ll" ("서울" Seoul, "신라" Silla).
+- **Georgian**: 2002 national system without ejective apostrophes; all-caps
+  Mtavruli too ("თბილისი" Tbilisi).
+- **Armenian**: common Eastern spelling, word-initial ye/vo, ու → u ("Երևան"
+  Yerevan).
+- **Chinese**: toneless pinyin from the `pinyin-pro` dictionary (new
+  dependency, MIT, ~325 KB), which picks the reading of characters with
+  several ("重庆" Chong Qing). An artist of 2–4 characters is written family
+  name + given name ("毛不易" Mao Buyi).
+- **Japanese**: kana in simplified Hepburn ("ちょっと" Chotto). Kanji have
+  several readings and need a word dictionary, so they are kept and the row
+  starts unticked ("kanji kept…") for the owner to type the reading or add a
+  name to the list. Han characters count as Japanese when the track has kana
+  in its artist or title, a Japanese Language tag, or a J-/city pop/anime
+  genre; otherwise they are Chinese.
+
+The name list gains well-known K-pop, Japanese (incl. city pop) and Chinese
+artists' own Latin names (BTS, Kenshi Yonezu, Jay Chou in simplified and
+traditional…). Rename to Standard picks all of this up through `textToLatin`.
+
+**Verification.** `worldScripts.test.ts` (13 cases, including the preview
+keeping kanji unticked and Chinese ticked); vitest 542 passed; `npm run build`
+clean. Not click-tested in the app.

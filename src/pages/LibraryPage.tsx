@@ -150,6 +150,7 @@ interface Props {
   onRemoveChars: () => void;
   onCyrLatin: () => void;
   onHebLatin: () => void;
+  onWorldLatin: () => void;
   /** AI year check over the whole library index (no loading needed). */
   onLibraryYears: () => void;
   libraryTrackCount: number;
@@ -258,6 +259,7 @@ export function LibraryPage({
   onRemoveChars,
   onCyrLatin,
   onHebLatin,
+  onWorldLatin,
   onLibraryYears,
   libraryTrackCount,
   onGenerateIds,
@@ -592,6 +594,18 @@ export function LibraryPage({
       >
         <Languages />
         Hebrew ⇄ Latin
+      </Button>
+    ),
+    worldLatin: (
+      <Button
+        variant="secondary"
+        size="sm"
+        onClick={onWorldLatin}
+        disabled={noSel}
+        title="Japanese, Chinese, Korean, Georgian and Armenian artists and titles → Latin (official spellings from the name list first; Japanese with kanji starts unticked to check) and a both-scripts search alias. Options in Settings → Cyrillic / Hebrew ⇄ Latin"
+      >
+        <Languages />
+        More scripts ⇄ Latin
       </Button>
     ),
     clearFields: (

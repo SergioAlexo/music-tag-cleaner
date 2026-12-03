@@ -109,6 +109,7 @@ export interface AppEnv {
     detectLanguage: (paths: string[]) => Promise<unknown> | void;
     cyrLatin: (paths: string[]) => Promise<unknown> | void;
     hebLatin: (paths: string[]) => Promise<unknown> | void;
+    worldLatin: (paths: string[]) => Promise<unknown> | void;
     libraryYears: () => Promise<unknown> | void;
   };
 }
@@ -1004,6 +1005,20 @@ export function registerAppActions(reg: ActionRegistry, get: () => AppEnv): void
     run: async (p: { paths: string[] }) => {
       loaded(p.paths);
       await env().h.hebLatin(p.paths);
+      await reg.settle();
+      return { previewBuilt: !!env().pending, rows: env().pending?.filter((r) => r.changed).length ?? 0 };
+    },
+  });
+
+  reg.register({
+    id: "tags.worldLatin",
+    title: "Preview Japanese / Chinese / Korean / Georgian / Armenian ⇄ Latin",
+    description:
+      "Builds a preview that rewrites Japanese (kana; kanji are kept and the row starts unticked), Chinese (pinyin), Korean (Revised Romanization), Georgian and Armenian artist/title tags in Latin, official spellings from the name list first, and writes a both-scripts search alias into the alias field from Settings. Apply with changes.apply.",
+    params: obj({ paths: paths() }, ["paths"]),
+    run: async (p: { paths: string[] }) => {
+      loaded(p.paths);
+      await env().h.worldLatin(p.paths);
       await reg.settle();
       return { previewBuilt: !!env().pending, rows: env().pending?.filter((r) => r.changed).length ?? 0 };
     },

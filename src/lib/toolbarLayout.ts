@@ -30,6 +30,7 @@ export const BUILTIN_TOOLBAR_ITEMS = [
   { id: "removeChars", label: "Remove characters" },
   { id: "cyrLatin", label: "Cyrillic ⇄ Latin" },
   { id: "hebLatin", label: "Hebrew ⇄ Latin" },
+  { id: "worldLatin", label: "More scripts ⇄ Latin" },
   { id: "clearFields", label: "Clear Fields" },
   { id: "sep3", label: "Divider" },
   { id: "generateIds", label: "Generate IDs" },
@@ -157,6 +158,11 @@ export const SEQUENCE_STEPS: Record<string, SequenceStepDef> = {
     label: "Hebrew ⇄ Latin",
     preview: true,
     build: (paths) => ({ action: "tags.hebLatin", params: { paths } }),
+  },
+  worldLatin: {
+    label: "More scripts ⇄ Latin",
+    preview: true,
+    build: (paths) => ({ action: "tags.worldLatin", params: { paths } }),
   },
   clearFields: {
     label: "Clear Fields",

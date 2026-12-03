@@ -36,7 +36,7 @@ import { useActionBridge } from "./hooks/useActionBridge";
 import { useGenreLoad } from "./hooks/useGenreLoad";
 import { describeRefresh, refreshChangedAnything } from "./lib/libraryRefresh";
 import { buildLanguagePreview, normalizeLanguageCode, type LangSuggestion } from "./lib/language";
-import { buildScriptPreview, mergedNameMaps, type ScriptKind } from "./lib/cyrillicLatin";
+import { buildScriptPreview, mergedNameMaps, WORLD_SCRIPTS, type ScriptKind } from "./lib/cyrillicLatin";
 import { describeLyricsTally, tallyLyrics, type LyricsResult } from "./lib/lyrics";
 import { LyricsPanel } from "./components/LyricsPanel";
 import { FACETS, libraryAlbumNames, matchesFacet, type Facet, type FacetPick } from "./lib/facets";
@@ -850,9 +850,13 @@ export default function App() {
    * both-scripts search alias, through the normal preview/apply/undo flow.
    * See lib/cyrillicLatin.ts for why the alias exists and where it goes.
    */
-  const runCyrLatin = async (paths = filesApi.selectedPaths, scripts: ScriptKind[] = ["cyrillic"]) => {
+  const runCyrLatin = async (paths = filesApi.selectedPaths, scripts: readonly ScriptKind[] = ["cyrillic"]) => {
     if (!paths.length) return notify("No files selected", "info");
-    const scriptName = scripts.includes("hebrew") ? "Hebrew" : "Cyrillic";
+    const scriptName = scripts.includes("hebrew")
+      ? "Hebrew"
+      : scripts.includes("korean")
+        ? "Japanese, Chinese, Korean, Georgian or Armenian"
+        : "Cyrillic";
     const s = settingsRef.current;
     const aliasField = s.cyrLatinAliasField === "none" ? null : s.cyrLatinAliasField;
     if (aliasField && s.searchableBackup && s.backupField.charAt(0).toLowerCase() + s.backupField.slice(1) === aliasField) {
@@ -879,11 +883,17 @@ export default function App() {
       if (!rows.length) notify(`No ${scriptName} to convert and every alias is already up to date`, "info");
       else {
         const guessed = rows.filter((r) => !r.include && r.note?.startsWith("guessed")).length;
-        const off = rows.filter((r) => !r.include).length - guessed;
+        const kanji = rows.filter((r) => !r.include && r.note?.startsWith("kanji")).length;
+        const off = rows.filter((r) => !r.include).length - guessed - kanji;
         if (off) notify(`${off} alias${off === 1 ? "" : "es"} would replace an existing value, so they start unticked`, "info");
         if (guessed)
           notify(
             `${guessed} Hebrew spelling${guessed === 1 ? " is" : "s are"} a guess (Hebrew is written without vowels), so ${guessed === 1 ? "it starts" : "they start"} unticked — check, edit, then tick. Add a name to Settings → Cyrillic / Hebrew ⇄ Latin to spell it right every time.`,
+            "info",
+          );
+        if (kanji)
+          notify(
+            `${kanji} Japanese value${kanji === 1 ? " has" : "s have"} kanji, which code can't read (each has several readings), so ${kanji === 1 ? "it starts" : "they start"} unticked with the kanji kept — type the reading, or add the name to Settings → Cyrillic / Hebrew ⇄ Latin.`,
             "info",
           );
       }
@@ -2608,6 +2618,7 @@ This rewrites the ${meta.singular} tag on ${
         detectLanguage: runDetectLanguage,
         cyrLatin: (paths) => runCyrLatin(paths),
         hebLatin: (paths) => runCyrLatin(paths, ["hebrew"]),
+        worldLatin: (paths) => runCyrLatin(paths, [...WORLD_SCRIPTS]),
         libraryYears: runLibraryYearCheck,
       },
     },
@@ -2724,6 +2735,7 @@ This rewrites the ${meta.singular} tag on ${
               onRemoveChars={withTrack("removeChars", runRemoveChars)}
               onCyrLatin={withTrack("cyrLatin", () => void runCyrLatin())}
               onHebLatin={withTrack("hebLatin", () => void runCyrLatin(undefined, ["hebrew"]))}
+              onWorldLatin={withTrack("worldLatin", () => void runCyrLatin(undefined, [...WORLD_SCRIPTS]))}
               onLibraryYears={withTrack("libraryYears", () => void runLibraryYearCheck())}
               libraryTrackCount={libraryIndex.stats?.trackCount ?? 0}
               onGenerateIds={withTrack("generateIds", generateIds)}

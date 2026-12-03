@@ -24,6 +24,7 @@ const EXACT: Record<string, string> = {
   "language.detect": "tags.write",
   "tags.cyrLatin": "tags.write",
   "tags.hebLatin": "tags.write",
+  "tags.worldLatin": "tags.write",
   "library.checkYears": "tags.write",
   "lyrics.fetch": "tags.write",
   "changes.apply": "tags.write",

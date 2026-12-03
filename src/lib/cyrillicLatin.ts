@@ -30,9 +30,27 @@
  * text with vowel points (niqqud) romanizes exactly, and anything else gets a
  * readable *guess* that the preview offers unticked, to check and edit first.
  *
+ * Japanese, Chinese, Korean, Georgian and Armenian (ROADMAP 94) share the
+ * same flow through a third button, "More scripts ⇄ Latin"; their romanizers
+ * live in `worldScripts.ts`.
+ *
  * No React or Tauri imports, so it is unit-testable.
  */
 import type { PendingChange, TagData } from "../types";
+import {
+  armenianToLatin,
+  chineseNameToLatin,
+  chineseToLatin,
+  georgianToLatin,
+  hasArmenian,
+  hasGeorgian,
+  hasHan,
+  hasHangul,
+  hasKana,
+  isJapaneseContext,
+  japaneseToLatin,
+  koreanToLatin,
+} from "./worldScripts";
 
 /** One official spelling. `cyrillic` holds the non-Latin name — Cyrillic or
  * Hebrew; the field keeps its first name so saved settings still load. */
@@ -41,8 +59,11 @@ export interface NamePair {
   latin: string;
 }
 
-/** The scripts this module converts. Each toolbar button handles one. */
-export type ScriptKind = "cyrillic" | "hebrew";
+/** The scripts this module converts. Each toolbar button handles some of them. */
+export type ScriptKind = "cyrillic" | "hebrew" | "japanese" | "chinese" | "korean" | "georgian" | "armenian";
+
+/** What the "More scripts ⇄ Latin" button converts. */
+export const WORLD_SCRIPTS: readonly ScriptKind[] = ["japanese", "chinese", "korean", "georgian", "armenian"];
 
 export type CyrLang = "ru" | "uk";
 
@@ -60,14 +81,26 @@ export function hasHebrew(value: string | undefined | null): boolean {
   return !!value && HEBREW.test(value);
 }
 
-/** Holds Cyrillic or Hebrew letters. */
+/** Holds letters of any script this module converts. */
 export function hasNonLatin(value: string | undefined | null): boolean {
-  return hasCyrillic(value) || hasHebrew(value);
+  return hasScript(value, ["cyrillic", "hebrew", ...WORLD_SCRIPTS]);
 }
+
+const SCRIPT_TEST: Record<ScriptKind, (v: string | undefined | null) => boolean> = {
+  cyrillic: hasCyrillic,
+  hebrew: hasHebrew,
+  // Han characters are Chinese or Japanese depending on the track, so both
+  // kinds claim them; the button converts both together.
+  japanese: (v) => hasKana(v) || hasHan(v),
+  chinese: hasHan,
+  korean: hasHangul,
+  georgian: hasGeorgian,
+  armenian: hasArmenian,
+};
 
 /** True when `value` holds letters of any of `kinds`. */
 export function hasScript(value: string | undefined | null, kinds: readonly ScriptKind[]): boolean {
-  return kinds.some((k) => (k === "cyrillic" ? hasCyrillic(value) : hasHebrew(value)));
+  return kinds.some((k) => SCRIPT_TEST[k](value));
 }
 
 /**
@@ -319,11 +352,27 @@ export function mergedNameMaps(own: NamePair[] | undefined): NameMaps {
   return buildNameMaps([...DEFAULT_NAME_PAIRS, ...(own ?? [])]);
 }
 
-/** Latin spelling of an artist: the official name if known, else transliterated. */
-export function artistToLatin(artist: string, maps: NameMaps, genre?: string, language?: string): string {
+/**
+ * Latin spelling of an artist: the official name if known, else
+ * transliterated. A Chinese name is written family name + given name as one
+ * word ("Zhou Jielun"), the way Chinese artists' own Latin names are.
+ */
+export function artistToLatin(
+  artist: string,
+  maps: NameMaps,
+  genre?: string,
+  language?: string,
+  japanese?: boolean,
+): string {
   const a = artist.normalize("NFC").trim();
   if (!hasNonLatin(a)) return a;
-  return maps.toLatin.get(key(a)) ?? textToLatin(a, genre, language);
+  const listed = maps.toLatin.get(key(a));
+  if (listed) return listed;
+  if (!(japanese ?? isJapaneseContext([a], genre, language))) {
+    const name = chineseNameToLatin(a);
+    if (name) return name;
+  }
+  return textToLatin(a, genre, language, undefined, japanese);
 }
 
 /**
@@ -331,18 +380,37 @@ export function artistToLatin(artist: string, maps: NameMaps, genre?: string, la
  * the name list as a whole is spelled the listed way — the only reliable
  * source for Hebrew, and it lets the owner fix a title once for good.
  */
-export function textToLatin(text: string, genre?: string, language?: string, maps?: NameMaps): string {
+export function textToLatin(
+  text: string,
+  genre?: string,
+  language?: string,
+  maps?: NameMaps,
+  japanese?: boolean,
+): string {
   let t = text.normalize("NFC").trim();
   const listed = maps?.toLatin.get(key(t));
   if (listed) return listed;
   if (hasCyrillic(t)) t = transliterate(t, detectCyrLang(t, genre, language));
   if (hasHebrew(t)) t = hebrewToLatin(t);
+  if (hasHangul(t)) t = koreanToLatin(t);
+  if (hasGeorgian(t)) t = georgianToLatin(t);
+  if (hasArmenian(t)) t = armenianToLatin(t);
+  if (hasKana(t) || hasHan(t)) {
+    t = (japanese ?? isJapaneseContext([t], genre, language)) ? japaneseToLatin(t) : chineseToLatin(t);
+  }
   return t;
 }
 
-/** A Hebrew value whose Latin isn't from the name list and has no vowel points. */
-function isGuess(value: string, maps: NameMaps): boolean {
-  return hebrewIsGuess(value) && !maps.toLatin.has(key(value));
+/**
+ * Why a converted value can't be trusted, or null when it can: Hebrew
+ * without vowel points, or Japanese kanji (kept as written — code can't tell
+ * which reading a kanji has). Names in the list are always trusted.
+ */
+function guessNote(value: string, maps: NameMaps, japanese: boolean): string | null {
+  if (maps.toLatin.has(key(value))) return null;
+  if (hebrewIsGuess(value)) return "guessed: Hebrew has no vowels — check, edit, then tick";
+  if (japanese && hasHan(value)) return "kanji kept: code can't read Japanese kanji — type the reading, then tick";
+  return null;
 }
 
 const both = (latin: string, cyrillic: string | undefined) =>
@@ -364,10 +432,11 @@ export function buildSearchAlias(
 ): string | null {
   const a = (artist ?? "").normalize("NFC").trim();
   const t = (title ?? "").normalize("NFC").trim();
+  const jp = isJapaneseContext([a, t], genre, language);
   let aPart: string;
   let added = false;
   if (hasScript(a, scripts)) {
-    aPart = both(artistToLatin(a, maps, genre, language), a);
+    aPart = both(artistToLatin(a, maps, genre, language, jp), a);
     added = true;
   } else {
     // A Latin-tagged artist whose original name is known, in this button's script.
@@ -378,7 +447,7 @@ export function buildSearchAlias(
   }
   let tPart = t;
   if (hasScript(t, scripts)) {
-    tPart = both(textToLatin(t, genre, language, maps), t);
+    tPart = both(textToLatin(t, genre, language, maps, jp), t);
     added = true;
   } else {
     const known = maps.toCyrillic.get(key(t));
@@ -447,19 +516,20 @@ export function buildScriptPreview(
         row(o.aliasField, t[o.aliasField] ?? "", alias, !replaces, replaces ? `search alias; replaces "${before}"` : "search alias");
       }
     }
-    // A Hebrew spelling guessed without vowels is offered, never applied
-    // unasked: edit it in the preview (or add it to the name list) and tick it.
-    const note = (value: string) =>
-      o.maps.toLatin.has(key(value))
-        ? "official spelling"
-        : isGuess(value, o.maps)
-          ? "guessed: Hebrew has no vowels — check, edit, then tick"
-          : "transliterated";
+    // A Hebrew spelling guessed without vowels, or Japanese with kanji left
+    // in, is offered, never applied unasked: edit it in the preview (or add
+    // it to the name list) and tick it.
+    const jp = isJapaneseContext([artist, title], t.genre, t.language);
+    const add = (field: string, value: string, after: string) => {
+      const guess = guessNote(value, o.maps, jp);
+      const note = o.maps.toLatin.has(key(value)) ? "official spelling" : (guess ?? "transliterated");
+      row(field, value, after, !guess, note);
+    };
     if (o.convertArtist && hasScript(artist, scripts)) {
-      row("artist", artist, artistToLatin(artist, o.maps, t.genre, t.language), !isGuess(artist, o.maps), note(artist));
+      add("artist", artist, artistToLatin(artist, o.maps, t.genre, t.language, jp));
     }
     if (o.convertTitle && hasScript(title, scripts)) {
-      row("title", title, textToLatin(title, t.genre, t.language, o.maps), !isGuess(title, o.maps), note(title));
+      add("title", title, textToLatin(title, t.genre, t.language, o.maps, jp));
     }
   }
   return rows;
@@ -715,6 +785,55 @@ Fiїnka|Fiinka
 רוני דואני|Roni Duani
 נורוז|Noroz
 מזל|Mazal
+방탄소년단|BTS
+블랙핑크|BLACKPINK
+아이유|IU
+싸이|PSY
+빅뱅|BIGBANG
+지드래곤|G-Dragon
+트와이스|TWICE
+뉴진스|NewJeans
+소녀시대|Girls' Generation
+에스파|aespa
+세븐틴|SEVENTEEN
+스트레이 키즈|Stray Kids
+엑소|EXO
+르세라핌|LE SSERAFIM
+아이브|IVE
+태연|Taeyeon
+페기 구|Peggy Gou
+宇多田ヒカル|Hikaru Utada
+米津玄師|Kenshi Yonezu
+あいみょん|Aimyon
+椎名林檎|Sheena Ringo
+坂本龍一|Ryuichi Sakamoto
+中島みゆき|Miyuki Nakajima
+安室奈美恵|Namie Amuro
+浜崎あゆみ|Ayumi Hamasaki
+竹内まりや|Mariya Takeuchi
+山下達郎|Tatsuro Yamashita
+松原みき|Miki Matsubara
+菊池桃子|Momoko Kikuchi
+大貫妙子|Taeko Onuki
+杏里|Anri
+久石譲|Joe Hisaishi
+藤井風|Fujii Kaze
+真夜中のドア〜stay with me|Mayonaka no Door ~ Stay With Me
+周杰倫|Jay Chou
+周杰伦|Jay Chou
+鄧紫棋|G.E.M.
+邓紫棋|G.E.M.
+王菲|Faye Wong
+林俊傑|JJ Lin
+林俊杰|JJ Lin
+蔡依林|Jolin Tsai
+陳奕迅|Eason Chan
+陈奕迅|Eason Chan
+張學友|Jacky Cheung
+张学友|Jacky Cheung
+鄧麗君|Teresa Teng
+邓丽君|Teresa Teng
+五月天|Mayday
 `;
 
 export const DEFAULT_NAME_PAIRS: NamePair[] = DEFAULT_PAIRS_TEXT.trim()
