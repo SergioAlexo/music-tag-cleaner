@@ -1,47 +1,22 @@
 //! Read-only access to Rekordbox's `master.db` (SQLCipher 4).
 //!
 //! The file is never opened in place: it is decrypted page by page into a
-//! temp SQLite file (`sqlcipher.rs`, HMAC-verified), read with plain rusqlite,
+//! temp SQLite file (`rb_exp::sqlcipher`, HMAC-verified), read with plain rusqlite,
 //! and the temp file is deleted. Nothing is ever written back to Rekordbox's
 //! database; playlists reach Rekordbox through a `rekordbox.xml` import (see
 //! plans/v0.19/notes/C1.md for why).
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 
 use super::dj_playlists::{DjNode, DjSnapshot, DjTrack};
 use super::dj_sync::SyncMeta;
-use super::sqlcipher::{decrypt_database, REKORDBOX_PASSPHRASE};
 
-pub fn default_db_path() -> Option<PathBuf> {
-    #[cfg(target_os = "windows")]
-    let p = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("Pioneer").join("rekordbox").join("master.db"));
-    #[cfg(target_os = "macos")]
-    let p = std::env::var_os("HOME")
-        .map(|h| PathBuf::from(h).join("Library").join("Pioneer").join("rekordbox").join("master.db"));
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let p: Option<PathBuf> = None;
-    p.filter(|p| p.is_file())
-}
-
-/// Deletes the decrypted copy when dropped, so a failed read can't leave the
-/// owner's whole library as an unencrypted file in the temp folder.
-struct TempDb(PathBuf);
-impl Drop for TempDb {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
-fn temp_name() -> PathBuf {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    std::env::temp_dir().join(format!("mtc-rb-{}-{nanos}.db", std::process::id()))
-}
+// The decryption, the master.db location and the colour table live in the
+// MIT `rb-exp` crate (github.com/sergioalexo/rb-exp), shared with the USB export.
+pub use rb_exp::rekordbox::{default_db_path, with_plain_db, COLOR_RGB};
 
 /// SQLite `BPM` is stored x100; 0 means "not analysed".
 fn bpm_from_db(raw: i64) -> f64 {
@@ -55,36 +30,9 @@ pub fn read_snapshot(db: &Path) -> Result<DjSnapshot, String> {
 /// The snapshot plus the per-track metadata C2's sync compares, from ONE
 /// decryption (the key derivation is the slow part).
 pub fn read_sync(db: &Path) -> Result<(DjSnapshot, Vec<SyncMeta>), String> {
-    let tmp = TempDb(temp_name());
-    decrypt_database(db, &tmp.0, REKORDBOX_PASSPHRASE).map_err(|e| {
-        format!("Couldn't read Rekordbox's library ({e}). If Rekordbox is open, close it and try again.")
-    })?;
-    let conn = Connection::open_with_flags(&tmp.0, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
-    let snap = read_from_plain(&conn)?;
-    let meta = read_meta(&conn)?;
-    drop(conn);
+    let (snap, meta) = with_plain_db(db, |conn| Ok((read_from_plain(conn)?, read_meta(conn)?)))?;
     Ok((DjSnapshot { db_path: Some(db.to_string_lossy().into_owned()), ..snap }, meta))
 }
-
-/// Runs `f` on a read-only, decrypted copy of `db` (deleted afterwards). For
-/// readers outside this module, e.g. the USB export (`usb_export.rs`).
-pub(crate) fn with_plain_db<T>(db: &Path, f: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
-    let tmp = TempDb(temp_name());
-    decrypt_database(db, &tmp.0, REKORDBOX_PASSPHRASE).map_err(|e| {
-        format!("Couldn't read Rekordbox's library ({e}). If Rekordbox is open, close it and try again.")
-    })?;
-    let conn = Connection::open_with_flags(&tmp.0, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
-    let out = f(&conn);
-    drop(conn);
-    out
-}
-
-/// Rekordbox's eight track colours (`djmdContent.ColorID` 1-8, in the order its
-/// colour picker shows them) as the RGB values its rekordbox.xml format uses.
-/// `djmdColor` only carries the owner's *names* for them (e.g. "Banger"), not
-/// the RGB, so the table is fixed here. 0 = no colour.
-pub const COLOR_RGB: [&str; 8] =
-    ["#ff007f", "#ff0000", "#ffa500", "#ffff00", "#00ff00", "#25fde9", "#0000ff", "#660099"];
 
 fn color_from_id(id: &str) -> String {
     id.trim()
@@ -244,9 +192,14 @@ mod tests {
     #[ignore]
     fn probe_owner_cues() {
         let Some(db) = default_db_path() else { return };
-        let tmp = TempDb(temp_name());
-        decrypt_database(&db, &tmp.0, REKORDBOX_PASSPHRASE).unwrap();
-        let conn = Connection::open_with_flags(&tmp.0, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        with_plain_db(&db, |conn| {
+            probe(conn);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    fn probe(conn: &Connection) {
         let cols: Vec<String> = conn.prepare("SELECT * FROM djmdCue LIMIT 1").unwrap().column_names().map(String::from).collect();
         println!("djmdCue columns: {cols:?}");
         let mut st = conn.prepare("SELECT Kind, COUNT(*) FROM djmdCue WHERE COALESCE(rb_local_deleted,0)=0 GROUP BY Kind").unwrap();

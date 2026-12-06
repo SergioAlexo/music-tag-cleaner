@@ -3849,3 +3849,30 @@ over IPC as raw bytes (`tauri::ipc::Response`), gunzips with
 node_modules); `cargo test langpacks`; `npm run build` and `cargo build`
 clean; two CDN files' hashes checked against the pinned ones. The download
 and card were not click-tested in the app.
+
+### 96. USB export split out as rb-exp (MIT CLI + library)
+
+**What.** The Rekordbox USB-stick export now lives in its own public, MIT
+repo, [rb-exp](https://github.com/sergioalexo/rb-exp): a yt-dlp-style CLI
+(`rb-exp list`, `rb-exp export E:\ -p "Gigs/Friday"`, M3U/folder input,
+`--dry-run`, `--json`) and a Rust library. This app links the library; the
+export dialog is unchanged.
+
+**Why.** So other people can use it and build on it, and find this app through
+it. The app itself stays GPL-3.0; the moved code was all the owner's, so it
+could be relicensed.
+
+**How.** `usb_export.rs` is now a ~60-line Tauri adapter over
+`rb_exp::export::{preview, run}`. `sqlcipher.rs` moved into the crate, and
+`rekordbox_db.rs` re-exports `default_db_path` / `with_plain_db` / `COLOR_RGB`
+from it. The dependency is a git dependency pinned by `rev`: bump that to pick
+up rb-exp changes. Pruning's removable-drive check is now `GetDriveTypeW`
+inside the crate instead of `usb::enumerate_removable` (both use the same
+drive type). `aes`/`cbc`/`hmac`/`pbkdf2` left this crate's direct dependencies.
+
+**Verification.** `cargo test` 300 passed against the git dependency; `tsc`
+clean; `probe_owner_cues` reads the owner's real master.db through the crate.
+rb-exp: 15 tests pass, including a round trip on a copy of the real master.db,
+and a real CLI export of an 8-track playlist into a folder (8 tracks with
+rekordbox analysis, artwork, export.pdb and exportLibrary.db). The export
+was not click-tested from the app's dialog.
