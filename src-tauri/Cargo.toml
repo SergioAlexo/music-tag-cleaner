@@ -49,7 +49,7 @@ whatlang = "0.18.0"
 sha2 = "0.10"
 tauri-plugin-drag = "2"
 # USB export (MIT, split out of this app): github.com/sergioalexo/rb-exp
-rb-exp = { git = "https://github.com/sergioalexo/rb-exp", rev = "934b3ae", default-features = false }
+rb-exp = { git = "https://github.com/sergioalexo/rb-exp", rev = "34de8b4", default-features = false }
 
 # Windows-only: raw volume access for the FAT32 formatter. Pinned to the same
 # major as the copy Tauri already pulls in, so the tree carries one `windows`.

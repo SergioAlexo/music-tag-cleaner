@@ -3636,8 +3636,8 @@ dependencies = [
 
 [[package]]
 name = "rb-exp"
-version = "0.3.0"
-source = "git+https://github.com/sergioalexo/rb-exp?rev=934b3ae#934b3ae03caf8ae3c25f03fd9fe00d9bff73df1b"
+version = "0.4.0"
+source = "git+https://github.com/sergioalexo/rb-exp?rev=34de8b4#34de8b4bc979b02473b31a9b4aeaf113fdb7ff10"
 dependencies = [
  "aes 0.8.4",
  "baken-core",
@@ -3646,6 +3646,7 @@ dependencies = [
  "getrandom 0.3.4",
  "hmac 0.12.1",
  "pbkdf2 0.12.2",
+ "quick-xml",
  "rusqlite",
  "serde",
  "sha2 0.10.9",
