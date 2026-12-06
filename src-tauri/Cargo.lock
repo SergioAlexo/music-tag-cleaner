@@ -3636,8 +3636,8 @@ dependencies = [
 
 [[package]]
 name = "rb-exp"
-version = "0.1.0"
-source = "git+https://github.com/sergioalexo/rb-exp?rev=b9a047f#b9a047f81df7bd984b853085abff6c06ab8d1f56"
+version = "0.2.0"
+source = "git+https://github.com/sergioalexo/rb-exp?rev=1f0e4c5#1f0e4c59fcebf384b96227b81b15712e9fd6ba3c"
 dependencies = [
  "aes 0.8.4",
  "baken-core",

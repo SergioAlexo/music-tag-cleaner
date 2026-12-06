@@ -3876,3 +3876,17 @@ rb-exp: 15 tests pass, including a round trip on a copy of the real master.db,
 and a real CLI export of an 8-track playlist into a folder (8 tracks with
 rekordbox analysis, artwork, export.pdb and exportLibrary.db). The export
 was not click-tested from the app's dialog.
+
+### 97. rb-exp 0.2.0: Active Loop, memory cue colours, free space on Windows
+
+**What.** The USB export now carries Rekordbox's Active Loop (`djmdCue.Kind`
+4, previously dropped) and memory cue colours, and checks free space before
+writing on Windows too. rb-exp also gained an MP3 mode for older players,
+which this app's dialog doesn't offer yet.
+
+**Why.** Learned from rbxport's USB-format notes (facts only; it is GPL).
+
+**Verification.** `cargo test` 300 passed against rb-exp `1f0e4c5`. In rb-exp:
+a dry run of the owner's whole library marks its one Active Loop; a real
+`--mp3` export of an 8-track playlist (2 copied, 6 converted). Memory cue
+colours are covered by a unit test only (the library has none).
