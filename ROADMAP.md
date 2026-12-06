@@ -3850,7 +3850,7 @@ node_modules); `cargo test langpacks`; `npm run build` and `cargo build`
 clean; two CDN files' hashes checked against the pinned ones. The download
 and card were not click-tested in the app.
 
-### 96. USB export split out as rb-exp (MIT CLI + library)
+### 96. USB export split out as rb-exp (MIT CLI + library) — v0.28.0
 
 **What.** The Rekordbox USB-stick export now lives in its own public, MIT
 repo, [rb-exp](https://github.com/sergioalexo/rb-exp): a yt-dlp-style CLI
@@ -3877,7 +3877,7 @@ and a real CLI export of an 8-track playlist into a folder (8 tracks with
 rekordbox analysis, artwork, export.pdb and exportLibrary.db). The export
 was not click-tested from the app's dialog.
 
-### 97. rb-exp 0.2.0: Active Loop, memory cue colours, free space on Windows
+### 97. rb-exp 0.2.0: Active Loop, memory cue colours, free space on Windows — v0.28.0
 
 **What.** The USB export now carries Rekordbox's Active Loop (`djmdCue.Kind`
 4, previously dropped) and memory cue colours, and checks free space before
@@ -3890,3 +3890,16 @@ which this app's dialog doesn't offer yet.
 a dry run of the owner's whole library marks its one Active Loop; a real
 `--mp3` export of an 8-track playlist (2 copied, 6 converted). Memory cue
 colours are covered by a unit test only (the library has none).
+
+### 99. rb-exp 0.3.0 and 0.4.0: hot cues I to P, smart playlists — v0.28.0
+
+**What.** The app now links rb-exp 0.4.0 (`34de8b4`). rb-exp passes
+rekordbox's hot cues I to P (`djmdCue.Kind` 10–17) on to baken, which
+still drops them until M-Igashi/baken#421 is released. rb-exp's own CLI
+now exports smart playlists and player/mixer settings and browse menus;
+this app's dialog already worked out smart playlists itself and doesn't
+offer the settings yet.
+
+**Verification.** `cargo check --locked` against rb-exp `34de8b4`. In
+rb-exp: 30 tests; all 60 of the owner's smart playlists evaluate, with
+three counts matched by independent SQL. Not click-tested in the app.
