@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { AudioFile, TagData } from "../types";
+import type { AudioFile, DuplicateGroup, TagData } from "../types";
 import {
   MAX_SKIPPED_GROUPS,
   addSkipped,
   duplicateGroupKey,
   groupReasonLabel,
   looksLikeCopy,
+  splitAfterRemoval,
   suggestAlternates,
   suggestKeeper,
   suggestReason,
@@ -183,5 +184,44 @@ describe("copy-named files", () => {
     expect(looksLikeCopy("Song (Extended Mix).mp3")).toBe(false);
     expect(looksLikeCopy("Song (1999).mp3")).toBe(false);
     expect(looksLikeCopy("Carbon Copy.mp3")).toBe(false);
+  });
+});
+
+describe("splitAfterRemoval", () => {
+  // Boi Buba (real) ~tags~ Boi Buba (mislabeled, Tan Tan Tan audio) ~audio~ Tan A, Tan B
+  const g: DuplicateGroup = {
+    id: "cluster-1",
+    kind: "alternate",
+    paths: ["boi", "mislabeled", "tanA", "tanB"],
+    score: 0.4,
+    reason: "tags",
+    links: [
+      [0, 1, false],
+      [1, 2, false],
+      [1, 3, false],
+      [2, 3, true],
+    ],
+  };
+
+  it("splits the leftovers when the bridging file is removed", () => {
+    const out = splitAfterRemoval(g, new Set(["mislabeled", "tanB"]));
+    expect(out).toEqual([]); // boi and tanA never matched each other
+  });
+
+  it("keeps pieces that still match, and re-derives their kind", () => {
+    const out = splitAfterRemoval(g, new Set(["mislabeled"]));
+    expect(out).toHaveLength(1);
+    expect(out[0].paths).toEqual(["tanA", "tanB"]);
+    expect(out[0].kind).toBe("duplicate");
+    expect(out[0].links).toEqual([[0, 1, true]]);
+  });
+
+  it("returns the group untouched when none of its files went", () => {
+    expect(splitAfterRemoval(g, new Set(["other"]))).toEqual([g]);
+  });
+
+  it("falls back to just dropping paths when there are no links", () => {
+    const old = { ...g, links: undefined };
+    expect(splitAfterRemoval(old, new Set(["mislabeled"]))[0].paths).toEqual(["boi", "tanA", "tanB"]);
   });
 });

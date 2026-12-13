@@ -1,4 +1,4 @@
-import type { AudioFile, TagData } from "../types";
+import type { AudioFile, DuplicateGroup, TagData } from "../types";
 
 export const LOSSLESS = new Set(["flac", "wav", "aiff", "aif"]);
 export const COMPLETENESS_FIELDS: (keyof TagData)[] = [
@@ -290,6 +290,51 @@ export function suggestAlternates(
       out.states[p] = "remove";
       out.reasons[p] = `shorter edit (${mmss(secs(p))}) of the kept ${mmss(secs(keeper))} version`;
     }
+  }
+  return out;
+}
+
+// ------------------------------------------------------------ after removal
+
+/**
+ * What is left of `group` once the files in `gone` were removed, split along
+ * the links that still hold. A group is chained by its matches (A~B, B~C), so
+ * removing the file in the middle can leave two files that never matched each
+ * other - on the owner's library a mislabeled copy tied two different songs
+ * together, and after it was recycled the two songs still showed as one
+ * "duplicate". Pieces with fewer than two files are dropped. A group without
+ * `links` (an older backend) just loses the removed paths, as before.
+ */
+export function splitAfterRemoval(group: DuplicateGroup, gone: Set<string>): DuplicateGroup[] {
+  const kept = group.paths.map((p, i) => [p, i] as const).filter(([p]) => !gone.has(p));
+  if (kept.length === group.paths.length) return [group];
+  if (!group.links) return kept.length > 1 ? [{ ...group, paths: kept.map(([p]) => p) }] : [];
+
+  const parent = group.paths.map((_, i) => i);
+  const find = (x: number): number => (parent[x] === x ? x : (parent[x] = find(parent[x])));
+  const live = group.links.filter(([a, b]) => !gone.has(group.paths[a]) && !gone.has(group.paths[b]));
+  for (const [a, b] of live) parent[find(a)] = find(b);
+
+  const pieces = new Map<number, number[]>();
+  for (const [, i] of kept) {
+    const r = find(i);
+    pieces.set(r, [...(pieces.get(r) ?? []), i]);
+  }
+  const out: DuplicateGroup[] = [];
+  for (const members of pieces.values()) {
+    if (members.length < 2) continue;
+    const at = new Map(members.map((old, n) => [old, n]));
+    const links = live
+      .filter(([a, b]) => at.has(a) && at.has(b))
+      .map(([a, b, dup]) => [at.get(a)!, at.get(b)!, dup] as [number, number, boolean]);
+    out.push({
+      ...group,
+      // Stable and distinct per piece, so React keys and re-renders stay sane.
+      id: out.length === 0 ? group.id : `${group.id}-${out.length}`,
+      paths: members.map((i) => group.paths[i]),
+      kind: links.every(([, , dup]) => dup) ? "duplicate" : "alternate",
+      links,
+    });
   }
   return out;
 }

@@ -44,6 +44,12 @@ pub struct DuplicateGroup {
     /// artist+title from tags/file name, audio not confirmed) or "tags+audio"
     /// (tags and a partial fingerprint overlap agree).
     pub reason: String,
+    /// The pairs that actually matched, as indices into `paths`, each with
+    /// whether that pair was a same-recording duplicate. Lets the page split a
+    /// group again after files are removed: a group is held together by its
+    /// links, and once the file that bridged two others is gone, they no
+    /// longer belong together (the leftovers used to stay as one "group").
+    pub links: Vec<(usize, usize, bool)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -151,7 +157,7 @@ const FINGERPRINT_MAX_SAMPLES: usize = 44_100 * 2 * 120; // ~120s stereo @44.1kH
 /// Streaming rather than collecting: the waveform needs the whole track, and
 /// buffering a 10-minute WAV as PCM first cost ~100 MB per request; the
 /// fingerprinter consumes samples incrementally anyway.
-fn decode_stream(
+pub(crate) fn decode_stream(
     path: &str,
     max_samples: Option<usize>,
     mut sink: impl FnMut(&[i16], u32, u32),
@@ -571,7 +577,7 @@ fn compute_waveform_ffmpeg(ffmpeg: &Path, path: &str) -> Result<WaveformResult, 
 }
 
 /// The file's header-declared length, for spotting a decode that stopped early.
-fn header_duration_secs(path: &str) -> Option<f64> {
+pub(crate) fn header_duration_secs(path: &str) -> Option<f64> {
     use lofty::file::AudioFile as _;
     let tf = lofty::probe::Probe::open(path).ok()?.options(lofty::config::ParseOptions::new().read_cover_art(false).read_tags(false)).read().ok()?;
     Some(tf.properties().duration().as_secs_f64()).filter(|d| *d > 0.0)
@@ -1568,6 +1574,31 @@ fn scan_duplicates_core(
         }
     }
 
+    // What the audio alone says belongs together, before tags add anything.
+    let audio_root: Vec<usize> = (0..fingerprints.len()).map(|i| uf.find(i)).collect();
+    let mut audio_members: std::collections::HashMap<usize, Vec<usize>> = std::collections::HashMap::new();
+    for (i, &r) in audio_root.iter().enumerate() {
+        audio_members.entry(r).or_default().push(i);
+    }
+    // A tag-only link is the weakest evidence there is, so it must not
+    // override the audio. Found on the owner's library: a file tagged
+    // "Bo i Buba" whose audio is really "Tan Tan Tan" matched the real Boi
+    // Buba by tags (no audio overlap at all) and both Tan Tan Tan copies by
+    // audio, merging two different songs into one group. If `i`'s audio
+    // already ties it to a file titled as some other song than `j`, the tags
+    // on `i` are the thing that's wrong; don't link it to `j` by them.
+    // Byte-identical copies and titles that only add a suffix ("Song" /
+    // "Song copy", a file-name fallback) don't count as another song.
+    let unrelated_titles = |a: &str, b: &str| !a.is_empty() && !b.is_empty() && !a.starts_with(b) && !b.starts_with(a);
+    let audio_contradicts = |i: usize, j: usize| {
+        audio_members[&audio_root[i]].iter().any(|&k| {
+            k != i
+                && fingerprints[k].1.blake3 != fingerprints[i].1.blake3
+                && unrelated_titles(&metas[k].title, &metas[i].title)
+                && !same_song(&metas[k], &metas[j])
+        })
+    };
+
     // Stage 4: same artist + title from tags / file names (radio vs extended
     // mix, clean vs dirty, intro edits...). Bucketed by title so this stays
     // linear on a big library; always an "alternate".
@@ -1592,6 +1623,7 @@ fn scan_duplicates_core(
                 let (_, fb) = &fingerprints[j];
                 match confirm_by_audio(fa, fb, &config) {
                     Some(score) => pair_kind.insert(key(i, j), (false, score, false)),
+                    None if audio_contradicts(i, j) || audio_contradicts(j, i) => continue,
                     None => pair_kind.insert(key(i, j), (false, TAG_ONLY_SCORE, true)),
                 };
                 uf.union(i, j);
@@ -1638,6 +1670,20 @@ fn scan_duplicates_core(
             }
         }
         let same_bytes = members.iter().all(|&m| fingerprints[m].1.blake3 == fingerprints[members[0]].1.blake3);
+        // Only the first of a set of byte-identical copies was compared, so a
+        // copy's matches are its representative's.
+        let rep = |i: usize| exact_groups[fingerprints[i].1.blake3.as_str()][0];
+        let mut links: Vec<(usize, usize, bool)> = Vec::new();
+        for a in 0..members.len() {
+            for b in (a + 1)..members.len() {
+                let (ia, ib) = (members[a], members[b]);
+                if fingerprints[ia].1.blake3 == fingerprints[ib].1.blake3 {
+                    links.push((a, b, true)); // byte-identical copies
+                } else if let Some(&(dup, _, _)) = pair_kind.get(&key(rep(ia), rep(ib))) {
+                    links.push((a, b, dup));
+                }
+            }
+        }
         let reason = if any_tags_only {
             "tags"
         } else if any_tag_confirmed && !is_pure_duplicate {
@@ -1655,6 +1701,7 @@ fn scan_duplicates_core(
             paths: members.iter().map(|&i| fingerprints[i].0.clone()).collect(),
             score: if same_bytes || best_score == f64::MAX { 0.0 } else { best_score },
             reason: reason.to_string(),
+            links,
         });
     }
 
@@ -1738,6 +1785,53 @@ mod tests {
             PairMatch::Duplicate { score } => println!("\nClassified: Duplicate (score {score:.2})"),
             PairMatch::Alternate { score } => println!("\nClassified: Alternate (score {score:.2})"),
             PairMatch::NoMatch => println!("\nClassified: No match"),
+        }
+    }
+
+    /// Like `diagnose_pair`, but for files that may be gone (e.g. already
+    /// recycled): reads their fingerprints straight from a fingerprint cache
+    /// by path, ignoring mtime/size, and classifies every pair.
+    ///   MTC_TEST_DB=...\fingerprint-cache.sqlite MTC_TEST_PATHS="a|b|c" cargo test --release diagnose_cached -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn diagnose_cached() {
+        let db = std::env::var("MTC_TEST_DB").expect("set MTC_TEST_DB");
+        let paths: Vec<String> = std::env::var("MTC_TEST_PATHS").expect("set MTC_TEST_PATHS").split('|').map(String::from).collect();
+        let conn = Connection::open(db).unwrap();
+        let fps: Vec<CachedFingerprint> = paths
+            .iter()
+            .map(|p| {
+                conn.query_row(
+                    "SELECT blake3_hash, fingerprint, duration_secs, sample_rate FROM file_cache WHERE path = ?1",
+                    params![p],
+                    |r| {
+                        let fp: String = r.get(1)?;
+                        Ok(CachedFingerprint {
+                            blake3: r.get(0)?,
+                            fingerprint: fp.split(',').filter_map(|s| s.parse().ok()).collect(),
+                            duration_secs: r.get(2)?,
+                            sample_rate: r.get(3)?,
+                        })
+                    },
+                )
+                .unwrap_or_else(|e| panic!("{p}: {e}"))
+            })
+            .collect();
+        let config = fingerprint_config();
+        for i in 0..paths.len() {
+            for j in i + 1..paths.len() {
+                let best = match_fingerprints(&fps[i].fingerprint, &fps[j].fingerprint, &config)
+                    .ok()
+                    .and_then(|s| s.into_iter().max_by_key(|s| s.items_count))
+                    .map(|s| format!("score={:.2} dur={:.1}s", s.score, s.duration(&config)))
+                    .unwrap_or_else(|| "no segment".into());
+                let class = match classify_pair(&fps[i], &fps[j], &config) {
+                    PairMatch::Duplicate { .. } => "Duplicate",
+                    PairMatch::Alternate { .. } => "Alternate",
+                    PairMatch::NoMatch => "No match",
+                };
+                println!("{} <> {}: {best} -> {class}", paths[i], paths[j]);
+            }
         }
     }
 
@@ -2522,6 +2616,53 @@ mod tests {
         conn.execute_batch(FILE_CACHE_SCHEMA_SQL).unwrap();
         let groups = scan_duplicates_core(&mut conn, &paths, |_, _, _| {});
         (groups, paths, dir)
+    }
+
+    /// The owner's library: a file tagged "Boi Buba" whose audio is really
+    /// "Tan Tan Tan" used to bridge the real Boi Buba (tags, no audio
+    /// overlap) and Tan Tan Tan (audio) into one group of two different songs.
+    #[test]
+    fn a_mislabeled_copy_does_not_merge_two_songs_by_tags() {
+        let sr = 11025;
+        let tan = melody_pcm(&[261.63, 329.63, 392.0, 523.25, 440.0, 349.23], sr, 3.0);
+        let boi = melody_pcm(&[110.0, 123.47, 130.81, 146.83, 164.81, 174.61], sr, 3.0);
+        let (groups, paths, dir) = scan_dir(
+            &[
+                ("Some Artist - Boi Buba.wav", boi),
+                ("Some Artist - Tan Tan Tan.wav", tan.clone()),
+                ("Some Artist - Boi Buba (Original Mix).wav", tan),
+            ],
+            sr,
+        );
+        assert_eq!(groups.len(), 1, "{groups:?}");
+        let mut got = groups[0].paths.clone();
+        got.sort();
+        let mut want = vec![paths[1].clone(), paths[2].clone()];
+        want.sort();
+        assert_eq!(got, want, "the real Boi Buba must stay out of the Tan Tan Tan group");
+        assert_eq!(groups[0].links.len(), 1, "{groups:?}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn group_links_cover_every_matched_pair() {
+        let sr = 11025;
+        let radio = melody_pcm(&[261.63, 329.63, 392.0, 523.25], sr, 3.0);
+        let extended = melody_pcm(&[110.0, 123.47, 130.81, 146.83, 164.81, 174.61], sr, 3.0);
+        let (groups, _, dir) = scan_dir(
+            &[
+                ("Some Artist - Great Song (Radio Edit).wav", radio.clone()),
+                ("Some Artist - Great Song (Radio Edit) copy.wav", radio),
+                ("Some Artist - Great Song (Extended Mix).wav", extended),
+            ],
+            sr,
+        );
+        assert_eq!(groups.len(), 1, "{groups:?}");
+        let g = &groups[0];
+        // Copy <-> radio (identical), and the extended mix reaches both by tags.
+        assert_eq!(g.links.len(), 3, "{g:?}");
+        assert!(g.links.iter().all(|&(a, b, _)| a < b && b < g.paths.len()));
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

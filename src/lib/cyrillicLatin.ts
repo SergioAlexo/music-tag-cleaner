@@ -28,7 +28,7 @@
  * same settings, alias and name list. Hebrew is written without vowels, so a
  * name list matters far more than for Cyrillic: a listed spelling is exact, a
  * text with vowel points (niqqud) romanizes exactly, and anything else gets a
- * readable *guess* that the preview offers unticked, to check and edit first.
+ * readable *guess* that the preview offers ticked but flagged "guessed", to check first.
  *
  * Japanese, Chinese, Korean, Georgian and Armenian (ROADMAP 94) share the
  * same flow through a third button, "More scripts ⇄ Latin"; their romanizers
@@ -269,8 +269,8 @@ export function transliterate(text: string, lang: CyrLang): string {
  * ו and י are read as vowels inside a word, א/ע/final ה carry an "a", and an
  * "a" is put between two consonants with nothing between them, which is
  * Hebrew's commonest vowel: "מזל" → "Mazal", "גולן" → "Golan", "נועה" → "Noa".
- * Right often enough to read and to search, not to trust: such rows start
- * unticked in the preview (see `hebrewIsGuess`).
+ * Right often enough to read and to search, not to trust: such rows are flagged
+ * "guessed" in the preview (see `hebrewIsGuess`), though they start ticked.
  */
 
 const HEB_POINT = /[\u05B0-\u05BC\u05C1\u05C2\u05C7]/;
@@ -508,7 +508,7 @@ function isPersian(language?: string): boolean | undefined {
  */
 function guessNote(value: string, maps: NameMaps, japanese: boolean, field: string): string | null {
   if (maps.toLatin.has(key(value))) return null;
-  if (hebrewIsGuess(value)) return "guessed: Hebrew has no vowels — check, edit, then tick";
+  if (hebrewIsGuess(value)) return "guessed: Hebrew has no vowels — check before applying";
   if (arabicIsGuess(value)) return "guessed: Arabic script has no short vowels — check, edit, then tick";
   if (hasThai(value)) return "guessed: Thai spelling has many exceptions — check, edit, then tick";
   if (japanese && hasHan(value)) {
@@ -621,14 +621,17 @@ export function buildScriptPreview(
         row(o.aliasField, t[o.aliasField] ?? "", alias, !replaces, replaces ? `search alias; replaces "${before}"` : "search alias");
       }
     }
-    // A Hebrew spelling guessed without vowels, or Japanese with kanji left
-    // in, is offered, never applied unasked: edit it in the preview (or add
-    // it to the name list) and tick it.
+    // A guessed spelling (Arabic without vowels, Thai, Japanese name readings
+    // or kanji left in) is offered, never applied unasked: edit it in the
+    // preview (or add it to the name list) and tick it. Hebrew guesses start
+    // ticked (owner's choice): the vowel guess is usually right, and an
+    // all-unticked preview looked like the Hebrew ⇄ Latin button did nothing.
+    // The "guessed" note still flags them.
     const jp = isJapaneseContext([artist, title], t.genre, t.language);
     const add = (field: string, value: string, after: string) => {
       const guess = guessNote(value, o.maps, jp, field);
       const note = o.maps.toLatin.has(key(value)) ? "official spelling" : (guess ?? "transliterated");
-      row(field, value, after, !guess, note);
+      row(field, value, after, !guess || guess.startsWith("guessed: Hebrew"), note);
     };
     if (o.convertArtist && hasScript(artist, scripts)) {
       add("artist", artist, artistToLatin(artist, o.maps, t.genre, t.language, jp));

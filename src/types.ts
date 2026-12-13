@@ -142,6 +142,9 @@ export interface DuplicateGroup {
   score: number;
   /** How the group was found: "audio" | "tags" | "tags+audio" (see `groupReasonLabel`). */
   reason?: string;
+  /** Pairs that matched: indices into `paths`, and whether that pair was a
+   * same-recording duplicate. Used to split a group after files are removed. */
+  links?: [number, number, boolean][];
 }
 
 /**

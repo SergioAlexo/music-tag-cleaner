@@ -14,6 +14,7 @@ import {
   duplicateGroupKey,
   fileVersion,
   groupReasonLabel,
+  splitAfterRemoval,
   suggestAlternates,
   suggestKeeper,
   suggestReason,
@@ -75,6 +76,58 @@ function RowCover({ path }: { path: string }) {
       ) : (
         <Music className="h-4 w-4 opacity-50" />
       )}
+    </div>
+  );
+}
+
+/** Last measured height per group (by `duplicateGroupKey`), so a card scrolled
+ * away keeps its exact size as a placeholder and the scrollbar doesn't jump. */
+const groupHeights = new Map<string, number>();
+
+/**
+ * Mounts a group card only while it is near the scroll viewport, with an
+ * empty box of the same height otherwise. A scan of a big collection can turn
+ * up hundreds of groups; rendering them all mounted a waveform per row (each
+ * an SVG of hundreds of rects plus a full-file decode) and froze the page.
+ */
+function LazyGroup({
+  rootRef,
+  heightKey,
+  estimate,
+  children,
+}: {
+  rootRef: React.RefObject<HTMLDivElement | null>;
+  heightKey: string;
+  estimate: number;
+  children: () => React.ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      ([e]) => {
+        if (!e.isIntersecting && el.offsetHeight > 0) groupHeights.set(heightKey, el.offsetHeight);
+        setNear(e.isIntersecting);
+      },
+      // Rooted on the scroll container: with the implicit (window) root the
+      // margin is ignored inside an overflow box, so cards would pop in late.
+      { root: rootRef.current, rootMargin: "800px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [rootRef, heightKey]);
+
+  // Remember the real height while mounted too (rows can grow once waveforms load).
+  useEffect(() => {
+    if (near && ref.current?.offsetHeight) groupHeights.set(heightKey, ref.current.offsetHeight);
+  });
+
+  return (
+    <div ref={ref} style={near ? undefined : { height: groupHeights.get(heightKey) ?? estimate }}>
+      {near && children()}
     </div>
   );
 }
@@ -165,6 +218,8 @@ export function DuplicatesPage({
   // One shared <audio> for the whole page: groups can hold hundreds of rows, so
   // an element per row (what <AudioPreview> does) is off the table.
   const audioRef = useRef<HTMLAudioElement>(null);
+  /** The scrolling group list; root for LazyGroup's visibility check. */
+  const listRef = useRef<HTMLDivElement>(null);
   const [playingPath, setPlayingPath] = useState<string | null>(null);
   const [lastPath, setLastPath] = useState<string | null>(null);
   const [time, setTime] = useState(0);
@@ -346,10 +401,9 @@ export function DuplicatesPage({
     // couldn't be deleted (locked, permissions) stays, still marked Remove.
     const gone = new Set(await onDelete(toRemove));
     if (gone.size) {
-      const remaining =
-        groups
-          ?.map((g) => ({ ...g, paths: g.paths.filter((p) => !gone.has(p)) }))
-          .filter((g) => g.paths.length > 1) ?? null;
+      // Split along the links that still hold: the removed file may have been
+      // the only thing tying the others together.
+      const remaining = groups?.flatMap((g) => splitAfterRemoval(g, gone)) ?? null;
       setGroups(remaining);
       setRowStates((prev) => {
         const next = { ...prev };
@@ -451,9 +505,20 @@ export function DuplicatesPage({
               Nothing left to review — every group found was skipped before.
             </div>
           )}
-          <div className={cn("flex-1 space-y-4 overflow-y-auto pr-1", visibleGroups.length === 0 && "hidden")}>
+          <div
+            ref={listRef}
+            className={cn("flex-1 space-y-4 overflow-y-auto pr-1", visibleGroups.length === 0 && "hidden")}
+          >
             {visibleGroups.map((g) => (
-              <Card key={g.id} className={cn("p-4", isSkipped(g) && "opacity-70")}>
+              <LazyGroup
+                key={g.id}
+                rootRef={listRef}
+                heightKey={keyOf[g.id]}
+                // Header + padding, then one ~74px row (name line + 32px waveform) per file.
+                estimate={72 + g.paths.length * 74}
+              >
+              {() => (
+              <Card className={cn("p-4", isSkipped(g) && "opacity-70")}>
                 <div className="mb-2 flex items-center gap-2">
                   {g.kind === "alternate" ? (
                     <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
@@ -617,6 +682,8 @@ export function DuplicatesPage({
                   })}
                 </div>
               </Card>
+              )}
+              </LazyGroup>
             ))}
           </div>
 

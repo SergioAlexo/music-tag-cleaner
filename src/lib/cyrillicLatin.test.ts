@@ -151,7 +151,7 @@ describe("Hebrew", () => {
     expect(buildSearchAlias("Max Barskih", "Tumany", maps, "UA", undefined, ["hebrew"])).toBeNull();
   });
 
-  it("previews a guessed title unticked, a listed artist ticked", () => {
+  it("previews a guessed Hebrew title ticked (flagged), a listed artist ticked", () => {
     const rows = buildScriptPreview(
       ["a"],
       { a: tag({ artist: "שרית חדד", title: "תזהרי ממנו", genre: "ISR" }) },
@@ -160,7 +160,7 @@ describe("Hebrew", () => {
     );
     const by = Object.fromEntries(rows.map((r) => [r.field, r]));
     expect(by.artist).toMatchObject({ after: "Sarit Hadad", include: true, note: "official spelling" });
-    expect(by.title.include).toBe(false);
+    expect(by.title.include).toBe(true);
     expect(by.title.note).toMatch(/^guessed/);
     expect(by.originalArtist.after).toMatch(/^Sarit Hadad \/ שרית חדד - \S.* \/ תזהרי ממנו$/);
   });

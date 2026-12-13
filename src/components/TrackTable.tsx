@@ -29,6 +29,7 @@ import {
   Pause,
   Play,
   Repeat,
+  Scissors,
   Search,
   SlidersHorizontal,
   Trash2,
@@ -294,6 +295,8 @@ interface Props {
   onRenameFile: (path: string, newStem: string) => void;
   /** Open the Convert dialog for one right-clicked file. */
   onConvertFile?: (file: AudioFile) => void;
+  /** Open the Trim / Fade dialog for one right-clicked file. */
+  onTrimFile?: (file: AudioFile) => void;
   onFindArtwork?: (paths: string[]) => void;
   /** Copies one track's embedded artwork to the in-app artwork clipboard. */
   onCopyArtwork?: (path: string) => void;
@@ -499,6 +502,7 @@ export function TrackTable({
   onDeleteFile,
   onRenameFile,
   onConvertFile,
+  onTrimFile,
   onFindArtwork,
   onCopyArtwork,
   onPasteArtwork,
@@ -2492,6 +2496,10 @@ export function TrackTable({
             });
             if (onConvertFile) {
               items.push(null, { icon: Repeat, label: "Convert…", run: () => onConvertFile(first) });
+            }
+            if (onTrimFile) {
+              if (!onConvertFile) items.push(null);
+              items.push({ icon: Scissors, label: "Trim / Fade…", run: () => onTrimFile(first) });
             }
           }
           if (onFindArtwork) {

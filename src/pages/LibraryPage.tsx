@@ -163,6 +163,7 @@ interface Props {
   /** Opens the Demucs stem-separation dialog for the selection. */
   onSeparateStems: () => void;
   onConvertFile: (file: AudioFile) => void;
+  onTrimFile: (file: AudioFile) => void;
   onMoveToCollection?: (paths: string[]) => void;
   onOpenInNewTab?: (paths: string[], move: boolean) => void;
   onFetchLyrics?: (paths: string[]) => void;
@@ -268,6 +269,7 @@ export function LibraryPage({
   onConvert,
   onSeparateStems,
   onConvertFile,
+  onTrimFile,
   onMoveToCollection,
   onOpenInNewTab,
   onFetchLyrics,
@@ -1009,6 +1011,7 @@ export function LibraryPage({
               onRenameGenre={onRenameGenre}
               onRenameAlbum={onRenameAlbum}
               onConvertFile={onConvertFile}
+              onTrimFile={onTrimFile}
               onFindArtwork={onFindArtwork}
               onCopyArtwork={onCopyArtwork}
               onPasteArtwork={onPasteArtwork}

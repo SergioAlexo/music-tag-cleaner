@@ -3903,3 +3903,45 @@ offer the settings yet.
 **Verification.** `cargo check --locked` against rb-exp `34de8b4`. In
 rb-exp: 30 tests; all 60 of the owner's smart playlists evaluate, with
 three counts matched by independent SQL. Not click-tested in the app.
+
+### 98. Trim / Fade (right-click a track → "Trim / Fade…")
+
+**What.** A dialog to cut silence (or anything) off the start/end of one track
+with optional fade in/out. Zoomable high-res waveform (~5 ms hops, optional dB
+scale so quiet reverb tails are visible), a loudness graph under it (300 ms
+short-term RMS fill + peak line + the silence threshold dashed), draggable
+In/Out and fade handles, "Trim end silence" / "Trim start silence" from a
+threshold + "keep after last sound" margin, and a preview that plays the
+result with the fades applied (gain curves mirror FFmpeg `afade`). On open it
+suggests cutting only the **end** silence (-60 dB, 0.3 s kept): cutting the
+start shifts cues/beatgrids the DJ apps have stored, which the dialog warns
+about. Keys: Space, I, O, +/-, F, Esc. Prefs in `localStorage` (`mtc.trimPrefs`).
+
+**How.** `commands/trim.rs`: `trim_analyze` decodes once (symphonia, FFmpeg
+fallback) into min/max/mean-square per hop and returns them as raw bytes
+(`tauri::ipc::Response`, parsed by `src/lib/trim.ts`). `trim_file` cuts with
+FFmpeg `atrim`+`afade` in the source's own codec (probed from `ffmpeg -i`
+stderr; 24-bit FLAC/WAV stay 24-bit). MP3 keeps its **ID3v2 tag byte for byte**
+(FFmpeg writes none; the original block is prepended), so GEOB/PRIV/POPM/art
+survive; other formats use Convert's tag copy, written after the file has its
+real name. MP3 without fades can cut with `-c:a copy` (frame-accurate, no
+re-encode). Replace = original to the Recycle Bin, trimmed file takes its
+name; or save "… (trimmed).ext". The dialog unloads its `<audio>` before saving
+so WebView2 lets go of the file.
+
+**Verification.** Rust tests incl. a real-FFmpeg roundtrip (MP3 tag identical,
+lengths right for re-encode and copy cut, FLAC replace with tags); vitest for
+the parser/silence/fade maths; dialog rendered with mocked IPC in a throwaway
+page (waveform, loudness, dB scale, fade curve, payload checked). Not yet
+click-tested in `tauri dev` against a real file (playback needs the asset
+protocol).
+
+### 100. Hebrew ⇄ Latin: guessed spellings start ticked
+
+Hebrew written without vowel points got a guessed Latin spelling that started
+**unticked** in the preview, so running Hebrew ⇄ Latin showed "Apply Selected
+(0)" and looked like it did nothing. Owner's call: Hebrew guesses now start
+ticked; the row keeps its `guessed: Hebrew has no vowels — check before
+applying` note and the toast says how many to check. Arabic, Thai and Japanese
+guesses still start unticked (`buildScriptPreview` in `cyrillicLatin.ts`).
+Verified: vitest (Hebrew preview test updated), `tsc --noEmit`.

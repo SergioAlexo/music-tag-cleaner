@@ -243,6 +243,8 @@ fn main() {
             commands::langpacks::remove_kanji_dict,
             commands::langpacks::kanji_dict_file,
             commands::convert::convert_files,
+            commands::trim::trim_analyze,
+            commands::trim::trim_file,
             commands::backup_archive::create_backup_archive,
             commands::backup_archive::read_backup_manifest,
             commands::rekordbox_import::import_rekordbox_cues,

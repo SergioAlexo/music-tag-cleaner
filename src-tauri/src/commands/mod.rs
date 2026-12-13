@@ -31,6 +31,7 @@ pub mod rekordbox_import;
 pub(crate) mod safe_save;
 pub(crate) mod vorbis_save;
 pub mod settings_backup;
+pub mod trim;
 pub mod usb;
 pub mod usb_export;
 pub mod ytmusic;

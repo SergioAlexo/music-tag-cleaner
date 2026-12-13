@@ -23,6 +23,43 @@ function cueColor(cue: CuePoint | LoopPoint, index: number): string {
 const cache: Record<string, number[]> = {};
 
 /**
+ * At most this many `get_waveform` calls in flight. The Rust side has its own
+ * decode slots, but every call parks a blocking-pool thread until it gets one
+ * and can't be cancelled once sent, so a Duplicates scan with hundreds of rows
+ * queued hundreds of full-file decodes for rows long scrolled past and wedged
+ * the app. Here a waiting request is just a closure; an unmounted row drops it.
+ */
+const MAX_IN_FLIGHT = 3;
+let inFlight = 0;
+const waiting: Array<() => void> = [];
+
+function pump() {
+  while (inFlight < MAX_IN_FLIGHT && waiting.length) waiting.shift()!();
+}
+
+/** Runs `fetch` when a slot is free. Returns a cancel that drops it if not started yet. */
+function queueFetch(fetch: () => Promise<void>): () => void {
+  const start = () => {
+    inFlight++;
+    fetch().finally(() => {
+      inFlight--;
+      pump();
+    });
+  };
+  waiting.push(start);
+  pump();
+  return () => {
+    const i = waiting.indexOf(start);
+    if (i >= 0) waiting.splice(i, 1);
+  };
+}
+
+/** Drops a path's in-memory peaks, e.g. after Trim / Fade rewrote the file. */
+export function forgetWaveform(path: string) {
+  delete cache[path];
+}
+
+/**
  * A track's waveform (peak amplitude per bucket, 0-1), fetched via the
  * `get_waveform` command (full-file decode, cached in the same sqlite
  * database the duplicate-detection fingerprint cache uses — see
@@ -70,21 +107,24 @@ export function Waveform({
     }
     let cancelled = false;
     setPeaks(null);
-    invoke<number[]>("get_waveform", { path })
-      .then((p) => {
-        if (p.length) cache[path] = p;
-        else delete cache[path];
-        if (!cancelled) setPeaks(p);
-      })
-      .catch(() => {
-        delete cache[path];
-        if (!cancelled) setPeaks([]);
-      })
-      .finally(() => {
-        if (!cancelled) setRegenerating(false);
-      });
+    const cancelQueued = queueFetch(() =>
+      invoke<number[]>("get_waveform", { path })
+        .then((p) => {
+          if (p.length) cache[path] = p;
+          else delete cache[path];
+          if (!cancelled) setPeaks(p);
+        })
+        .catch(() => {
+          delete cache[path];
+          if (!cancelled) setPeaks([]);
+        })
+        .finally(() => {
+          if (!cancelled) setRegenerating(false);
+        }),
+    );
     return () => {
       cancelled = true;
+      cancelQueued();
     };
   }, [path, retry]);
 

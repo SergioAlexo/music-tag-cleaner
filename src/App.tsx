@@ -13,6 +13,8 @@ import { Sidebar, type Page } from "./components/Sidebar";
 import StatusBar from "./components/StatusBar";
 import type { ManualResults } from "./components/ManualAIDialog";
 import type { ConvertOptions } from "./components/ConvertDialog";
+import type { TrimOutcome } from "./components/TrimDialog";
+import { forgetWaveform } from "./components/Waveform";
 import { Button, Card, cn } from "./components/ui";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { buildCleanRows, modelFields, useAI, type CleanOptions } from "./hooks/useAI";
@@ -113,6 +115,9 @@ const JunkArtDialog = lazy(() =>
 );
 const StemsDialog = lazy(() =>
   import("./components/StemsDialog").then((m) => ({ default: m.StemsDialog })),
+);
+const TrimDialog = lazy(() =>
+  import("./components/TrimDialog").then((m) => ({ default: m.TrimDialog })),
 );
 const PresetsDialog = lazy(() =>
   import("./components/PresetsDialog").then((m) => ({ default: m.PresetsDialog })),
@@ -514,6 +519,8 @@ export default function App() {
   const [demucsInfo, setDemucsInfo] = useState<DemucsInfo | null>(null);
   /** A right-clicked file to convert on its own (vs. the whole selection). */
   const [convertSeedFile, setConvertSeedFile] = useState<AudioFile | null>(null);
+  /** The file open in the Trim / Fade dialog. */
+  const [trimFile, setTrimFile] = useState<AudioFile | null>(null);
 
   const refreshFfmpeg = useCallback(async () => {
     try {
@@ -885,13 +892,20 @@ export default function App() {
       setPending(rows);
       if (!rows.length) notify(`No ${scriptName} to convert and every alias is already up to date`, "info");
       else {
+        // Hebrew guesses start ticked (see buildScriptPreview); other guesses don't.
+        const hebGuessed = rows.filter((r) => r.include && r.note?.startsWith("guessed: Hebrew")).length;
         const guessed = rows.filter((r) => !r.include && r.note?.startsWith("guessed")).length;
         const kanji = rows.filter((r) => !r.include && r.note?.startsWith("kanji")).length;
         const off = rows.filter((r) => !r.include).length - guessed - kanji;
         if (off) notify(`${off} alias${off === 1 ? "" : "es"} would replace an existing value, so they start unticked`, "info");
+        if (hebGuessed)
+          notify(
+            `${hebGuessed} Hebrew spelling${hebGuessed === 1 ? " is" : "s are"} a guess (Hebrew is written without vowels) — check before applying, double-click to edit. Add a name to Settings → Cyrillic / Hebrew ⇄ Latin to spell it right every time.`,
+            "info",
+          );
         if (guessed)
           notify(
-            `${guessed} spelling${guessed === 1 ? " is" : "s are"} a guess (Hebrew and Arabic are written without vowels, Thai has many exceptions, names have unusual readings), so ${guessed === 1 ? "it starts" : "they start"} unticked — check, edit, then tick. Add a name to Settings → Cyrillic / Hebrew ⇄ Latin to spell it right every time.`,
+            `${guessed} spelling${guessed === 1 ? " is" : "s are"} a guess (Arabic is written without vowels, Thai has many exceptions, names have unusual readings), so ${guessed === 1 ? "it starts" : "they start"} unticked — check, edit, then tick. Add a name to Settings → Cyrillic / Hebrew ⇄ Latin to spell it right every time.`,
             "info",
           );
         if (kanji)
@@ -1461,6 +1475,37 @@ Only tracks whose year would change are opened in a new tab for review. Nothing 
     setConvertSeedFile(file ?? null);
     setConvertOpen(true);
     void refreshFfmpeg(); // pick up an install done since last check
+  };
+
+  const openTrim = (file: AudioFile) => {
+    setTrimFile(file);
+    void refreshFfmpeg();
+  };
+
+  /**
+   * After Trim / Fade: a replaced file is re-read in place (new duration, the
+   * waveform cache dropped, the library index told); a copy joins the list
+   * next to its original.
+   */
+  const onTrimmed = async (outcome: TrimOutcome, replaced: boolean) => {
+    const src = trimFile?.path;
+    setTrimFile(null);
+    if (outcome.warning) notify(`${basename(outcome.output)}: ${outcome.warning}`, "info");
+    if (replaced && src) {
+      forgetWaveform(src);
+      await filesApi.refreshPaths([src]);
+      void reindexLibraryPaths([src]);
+      notify(`Trimmed ${basename(src)} (original in the Recycle Bin)`, "success");
+    } else {
+      try {
+        const added = await invoke<AudioFile[]>("list_files", { paths: [outcome.output] });
+        filesApi.merge(added);
+        void reindexLibraryPaths([outcome.output]);
+      } catch {
+        /* the file is saved; it just isn't listed */
+      }
+      notify(`Saved ${basename(outcome.output)}`, "success");
+    }
   };
 
   /**
@@ -2747,6 +2792,7 @@ This rewrites the ${meta.singular} tag on ${
               onConvert={withTrack("convert", () => openConvert())}
               onSeparateStems={withTrack("stems", () => void openStems())}
               onConvertFile={withTrack1("convertFile", (f: AudioFile) => openConvert(f))}
+              onTrimFile={withTrack1("trimFile", (f: AudioFile) => openTrim(f))}
               onMoveToCollection={openOrganize}
               onOpenInNewTab={(paths, move) => {
                 analytics.track(move ? "moveToNewTab" : "openInNewTab");
@@ -3038,6 +3084,20 @@ This rewrites the ${meta.singular} tag on ${
           options={settings.stemOptions}
           onSaveOptions={(stemOptions) => void update((prev) => ({ ...prev, stemOptions }))}
           onClose={() => setStemsPaths(null)}
+          notify={notify}
+        />
+      )}
+
+      {trimFile && (
+        <TrimDialog
+          path={trimFile.path}
+          ffmpegInstalled={!!ffmpegInfo?.installed}
+          onClose={() => setTrimFile(null)}
+          onDone={(o, replaced) => void onTrimmed(o, replaced)}
+          onGoComponents={() => {
+            setTrimFile(null);
+            setPage("components");
+          }}
           notify={notify}
         />
       )}

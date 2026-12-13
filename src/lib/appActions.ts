@@ -1000,7 +1000,7 @@ export function registerAppActions(reg: ActionRegistry, get: () => AppEnv): void
     id: "tags.hebLatin",
     title: "Preview Hebrew ⇄ Latin",
     description:
-      "Builds a preview that rewrites Hebrew artist/title tags in Latin (official spellings from the name list first; a spelling guessed without vowels starts unticked) and writes a both-scripts search alias (e.g. 'Omer Adam / עומר אדם - Tehom') into the alias field from Settings. Apply with changes.apply.",
+      "Builds a preview that rewrites Hebrew artist/title tags in Latin (official spellings from the name list first; a spelling guessed without vowels is flagged but starts ticked) and writes a both-scripts search alias (e.g. 'Omer Adam / עומר אדם - Tehom') into the alias field from Settings. Apply with changes.apply.",
     params: obj({ paths: paths() }, ["paths"]),
     run: async (p: { paths: string[] }) => {
       loaded(p.paths);
