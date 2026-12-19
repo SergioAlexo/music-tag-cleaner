@@ -3981,3 +3981,17 @@ Beigi" 53% like Beyonce "Baby Boy"; never auto-accepted. Against a made-up
 Latin-tagged Persian library: 31 of 31 owned songs matched (was 24 matched,
 6 ask, 1 missed); against a Persian-script library: 9 of 10 matched, "Aroosi"
 ↔ "عروسی" at 58% asks (ayin-initial words have a thin skeleton).
+
+### 102. Duplicates scan the indexed collection, no loading first — v0.29.2
+
+The Duplicates page only scanned the files loaded into the Library table, so
+finding duplicates meant loading the whole 4,000+ track collection first. It
+now gets `wholeCollection` (the library index with this session's loaded files
+layered on top, `mergeWithSession`), the same list the playlist matcher and
+search use; a just-retagged track is compared on its new tags. Follow-ons:
+the Recycle Bin confirm sizes files from the collection (unloaded files
+counted 0 bytes), and Inspect on an indexed-only track reads its real tags via
+`read_tags_batch` (the index row has no raw frames) instead of doing nothing.
+The scan itself still fingerprints the audio.
+
+**Verification.** `npm run build`, `duplicates.test.ts` (24 pass).

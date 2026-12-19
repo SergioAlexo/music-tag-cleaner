@@ -315,7 +315,7 @@ export function DuplicatesPage({
     });
 
   const scan = async () => {
-    if (!files.length) return notify("No files loaded — select a folder in Library first", "info");
+    if (!files.length) return notify("Your collection is empty — set a library folder in Settings and index it first", "info");
     setScanning(true);
     setProgress({ done: 0, total: files.length, phase: "fingerprinting" });
     const unlisten = await listen<{ done: number; total: number; phase: string }>(
@@ -437,8 +437,8 @@ export function DuplicatesPage({
           <h1 className="text-xl font-bold">Duplicates</h1>
           <p className="text-sm text-muted-foreground">
             Compares the audio itself (acoustic fingerprint), then artist and title for different edits of one
-            song — {files.length} loaded track
-            {files.length === 1 ? "" : "s"}
+            song — {files.length} track
+            {files.length === 1 ? "" : "s"} in your collection
           </p>
         </div>
         <div className="flex shrink-0 items-end gap-3">
@@ -479,11 +479,11 @@ export function DuplicatesPage({
 
       {groups === null ? (
         <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-          Scan the loaded collection to find duplicate and alternate-version tracks.
+          Scan your collection to find duplicate and alternate-version tracks.
         </div>
       ) : groups.length === 0 ? (
         <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-          No duplicates found in the loaded collection.
+          No duplicates found in your collection.
         </div>
       ) : (
         <>

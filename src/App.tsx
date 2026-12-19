@@ -74,6 +74,7 @@ import {
   type PreviewMode,
   type Settings,
   type TagData,
+  type TagReadResult,
 } from "./types";
 
 /**
@@ -1743,8 +1744,10 @@ Only tracks whose year would change are opened in a new tab for review. Nothing 
    */
   const deleteDuplicateFiles = async (paths: string[]): Promise<string[]> => {
     if (!paths.length) return [];
+    // Duplicates come from the whole indexed collection, not just the table.
+    const sizeByPath = new Map(wholeCollection.files.map((f) => [f.path, f.size]));
     const totalBytes = paths.reduce(
-      (sum, p) => sum + (filesApi.files.find((f) => f.path === p)?.size ?? 0),
+      (sum, p) => sum + (sizeByPath.get(p) ?? 0),
       0,
     );
     const ok = await confirm(
@@ -2853,8 +2856,11 @@ This rewrites the ${meta.singular} tag on ${
             />
           ) : page === "duplicates" ? (
             <DuplicatesPage
-              files={filesApi.files}
-              tags={libraryTags}
+              // The whole indexed collection (plus anything loaded this
+              // session), not just the Library table: the owner used to have
+              // to load all 4000+ tracks into the table before a scan.
+              files={wholeCollection.files}
+              tags={wholeCollection.tags}
               notify={notify}
               onDelete={deleteDuplicateFiles}
               skipped={settings.duplicateSkipped}
@@ -2870,8 +2876,17 @@ This rewrites the ${meta.singular} tag on ${
                 requestFocusPath(path);
               }}
               onInspect={(path) => {
-                const file = filesApi.files.find((f) => f.path === path);
-                if (file) inspect(file);
+                const file = wholeCollection.files.find((f) => f.path === path);
+                if (!file) return;
+                if (libraryTags[path]) return inspect(file);
+                // An indexed-only track: the index row is a summary (no raw
+                // frames), so the inspector reads the file's real tags first.
+                void invoke<TagReadResult[]>("read_tags_batch", { paths: [path] })
+                  .then(([r]) => {
+                    if (r?.tags) setInspected({ file, tags: r.tags });
+                    else notify(r?.error ?? `Could not read tags of ${basename(path)}`, "error");
+                  })
+                  .catch((e) => notify(String(e), "error"));
               }}
             />
           ) : page === "playlists" ? (
