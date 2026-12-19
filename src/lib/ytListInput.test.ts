@@ -58,6 +58,34 @@ describe("parseImportInput", () => {
     expect(parseImportInput("24K Magic")).toEqual([{ kind: "text", line: "24K Magic", raw: "24K Magic" }]);
   });
 
+  it("strips bare numbering when the whole list is numbered that way", () => {
+    const items = parseImportInput("1 Mobarakeh – Mansour\n 2 Aghaye Damad – Martik\n 3 Zendegi Ba Tou – Moein\n 10 Morvarid – Shamaizadeh");
+    expect(items.map((i) => (i.kind === "text" ? i.line : ""))).toEqual([
+      "Mobarakeh – Mansour",
+      "Aghaye Damad – Martik",
+      "Zendegi Ba Tou – Moein",
+      "Morvarid – Shamaizadeh",
+    ]);
+  });
+
+  it("keeps a leading number that is part of a title", () => {
+    expect(parseImportInput("99 Problems - Jay-Z")[0]).toMatchObject({ line: "99 Problems - Jay-Z" });
+    // Only some lines start with a number: not numbering.
+    const mixed = parseImportInput("99 Problems - Jay-Z\nFlo Rida - Low\n7 Rings - Ariana Grande");
+    expect(mixed.map((i) => (i.kind === "text" ? i.line : ""))).toEqual([
+      "99 Problems - Jay-Z",
+      "Flo Rida - Low",
+      "7 Rings - Ariana Grande",
+    ]);
+    // Numbers that don't rise aren't a numbered list either.
+    const falling = parseImportInput("99 Problems\n7 Rings\n3 Doors Down - Kryptonite");
+    expect(falling.map((i) => (i.kind === "text" ? i.line : ""))).toEqual([
+      "99 Problems",
+      "7 Rings",
+      "3 Doors Down - Kryptonite",
+    ]);
+  });
+
   it("maps an artist,title CSV header regardless of column order", () => {
     expect(parseImportInput("artist,title\nFlo Rida,Low\nLady Gaga,Bad Romance")).toEqual([
       { kind: "text", line: "Flo Rida - Low", raw: "Flo Rida,Low" },

@@ -45,6 +45,30 @@ function stripListDecoration(line: string): string {
   return s.trim();
 }
 
+const BARE_NUMBER_RE = /^(\d{1,3})\s+(?=\S)/;
+
+/**
+ * Whether a list is numbered with bare numbers — "1 Mobarakeh – Mansour",
+ * " 2 Aghaye Damad – Martik" (a client's list pasted from a messenger or a
+ * spreadsheet). `stripListDecoration` can't tell that "1 " from the start of
+ * a title like "99 Problems", so it is only stripped when the list as a whole
+ * proves it is numbering: at least three lines, every one starting with a
+ * bare number, the numbers rising. A single "99 Problems" line, or a list
+ * where only some lines start with a number, is left untouched.
+ */
+function hasBareNumbering(lines: string[]): boolean {
+  if (lines.length < 3) return false;
+  let prev = -1;
+  for (const line of lines) {
+    const m = line.match(BARE_NUMBER_RE);
+    if (!m) return false;
+    const n = Number(m[1]);
+    if (n <= prev) return false;
+    prev = n;
+  }
+  return true;
+}
+
 interface CsvHeader {
   delim: string;
   artistIdx: number;
@@ -71,6 +95,8 @@ export function parseImportInput(text: string): ParsedImportItem[] {
 
   const firstContentIdx = rawLines.findIndex((l) => l.trim() && !l.trim().startsWith("#"));
   const header = firstContentIdx >= 0 ? tryParseCsvHeader(rawLines[firstContentIdx].trim()) : null;
+  const bareNumbered =
+    !header && hasBareNumbering(rawLines.map((l) => l.trim()).filter((l) => l && !l.startsWith("#")));
 
   for (let i = 0; i < rawLines.length; i++) {
     const trimmed = rawLines[i].trim();
@@ -86,7 +112,7 @@ export function parseImportInput(text: string): ParsedImportItem[] {
       continue;
     }
 
-    const cleaned = stripListDecoration(trimmed);
+    const cleaned = stripListDecoration(bareNumbered ? trimmed.replace(BARE_NUMBER_RE, "") : trimmed);
     if (!cleaned) continue;
 
     if (isYoutubeUrl(cleaned)) {

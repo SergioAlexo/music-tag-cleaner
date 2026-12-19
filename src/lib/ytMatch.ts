@@ -167,6 +167,46 @@ function hebrewWord(word: string): string {
   return out;
 }
 
+/*
+ * Persian (and Arabic) script works like Hebrew for matching: short vowels
+ * aren't written, so "مبارکه" and "Mobarakeh" only agree on their consonants
+ * ("mbrh" both). Clients send Persian lists typed in Latin letters, while
+ * files from Persian sources are often tagged in Persian script — without
+ * this the two never even reached the shortlist.
+ */
+const PERSIAN = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
+
+const PERSIAN_TO_LATIN: Record<string, string> = {
+  ا: "a", آ: "a", أ: "a", إ: "i", ٱ: "a", ب: "b", پ: "p", ت: "t", ث: "s", ج: "j",
+  چ: "ch", ح: "h", خ: "kh", د: "d", ذ: "z", ر: "r", ز: "z", ژ: "zh", س: "s",
+  ش: "sh", ص: "s", ض: "z", ط: "t", ظ: "z", ع: "", غ: "gh", ف: "f", ق: "gh",
+  ک: "k", ك: "k", گ: "g", ل: "l", م: "m", ن: "n", ی: "i", ي: "i", ى: "i",
+  ئ: "i", ؤ: "u", ء: "", ة: "",
+};
+
+/** One Persian word to Latin letters. Vav is the consonant v at the start of
+ * a word and otherwise the vowel o/u; on its own it is the word "o" ("and",
+ * as in "Hezar o Yek Shab"). A word-final he after a letter is the silent
+ * e/eh ending ("مبارکه" = Mobarakeh). */
+function persianWord(word: string): string {
+  if (word === "و") return "o";
+  let out = "";
+  for (let i = 0; i < word.length; i++) {
+    const ch = word[i];
+    if (ch === "و") {
+      out += i === 0 ? "v" : "u";
+      continue;
+    }
+    if ((ch === "ه" || ch === "ھ") && i === word.length - 1 && i > 0) continue;
+    if (ch === "ه" || ch === "ھ") {
+      out += "h";
+      continue;
+    }
+    out += PERSIAN_TO_LATIN[ch] ?? ch;
+  }
+  return out;
+}
+
 /** Script-level transliteration, run on the raw string before
  * `normalizeForMatch` (which would otherwise fold й→и and ё→е first). */
 function transliterate(value: string): string {
@@ -183,6 +223,15 @@ function transliterate(value: string): string {
     s = s
       .replace(/[֑-ׇ׳״]/g, "") // niqqud, cantillation, geresh, gershayim
       .replace(/[א-ת]+/g, hebrewWord);
+  }
+  if (PERSIAN.test(s)) {
+    s = s
+      .normalize("NFKC") // presentation forms (ﻣﺒﺎﺭﮐﻪ) back to base letters
+      .replace(/[\u064B-\u065F\u0670\u0640]/g, "") // harakat, superscript alef, tatweel
+      .replace(/\u200C/g, "") // ZWNJ joins one word ("می‌خوام" is typed "mikham")
+      .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+      .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+      .replace(/[\u0621-\u064A\u0671-\u06D3\u06FA-\u06FF]+/g, persianWord);
   }
   return s;
 }
@@ -210,7 +259,7 @@ export function foldForMatch(value: string): string {
   return latinFold(normalizeForMatch(transliterate(value)));
 }
 
-/** Consonant skeleton of a folded string, for Hebrew ↔ Latin comparison only. */
+/** Consonant skeleton of a folded string, for Hebrew/Persian ↔ Latin comparison only. */
 function skeletonize(norm: string): string {
   const out: string[] = [];
   for (const word of norm.split(" ")) {
@@ -338,8 +387,9 @@ export interface Prepared {
   weight: number;
   /** Character histogram over `ALPHABET`, for the edit-distance lower bound. */
   chars: Int32Array;
-  /** The source was written in Hebrew script. */
-  hebrew: boolean;
+  /** The source was written in a script without short vowels — Hebrew or
+   * Persian/Arabic — so only its consonant skeleton compares with Latin. */
+  abjad: boolean;
   /** Consonant skeleton (see `skeletonize`); null on a skeleton itself. */
   skel: Prepared | null;
 }
@@ -359,12 +409,12 @@ function charBucket(code: number): number {
 export function prepare(value: string): Prepared {
   const norm = foldForMatch(value);
   const p = prepareNorm(norm, false, null);
-  p.hebrew = HEBREW.test(value);
+  p.abjad = HEBREW.test(value) || PERSIAN.test(value);
   p.skel = prepareNorm(skeletonize(norm), false, null);
   return p;
 }
 
-function prepareNorm(norm: string, hebrew: boolean, skel: Prepared | null): Prepared {
+function prepareNorm(norm: string, abjad: boolean, skel: Prepared | null): Prepared {
   const toks = norm ? norm.split(" ") : [];
   const counts = new Map<string, number>();
   let weight = 0;
@@ -374,16 +424,16 @@ function prepareNorm(norm: string, hebrew: boolean, skel: Prepared | null): Prep
   }
   const chars = new Int32Array(ALPHABET);
   for (let i = 0; i < norm.length; i++) chars[charBucket(norm.charCodeAt(i))]++;
-  return { norm, len: norm.length, tokens: toks, counts, weight, chars, hebrew, skel };
+  return { norm, len: norm.length, tokens: toks, counts, weight, chars, abjad, skel };
 }
 
 /** A skeleton match is weaker evidence than a full spelling match (no vowels
  * to disagree on), so it never quite reaches 1.0 on its own. */
 const SKELETON_FACTOR = 0.97;
 
-/** Hebrew script on exactly one side: only the skeletons are comparable. */
+/** Hebrew or Persian script on exactly one side: only the skeletons are comparable. */
 function crossScript(a: Prepared, b: Prepared): boolean {
-  return a.hebrew !== b.hebrew && a.skel !== null && b.skel !== null;
+  return a.abjad !== b.abjad && a.skel !== null && b.skel !== null;
 }
 
 /** 0-1 similarity ratio from edit distance, normalized by the longer string's length. */
@@ -882,6 +932,72 @@ function judgeSplit(
 }
 
 /**
+ * A folded title with the vowel spellings that Latin-letter Persian leaves to
+ * the writer collapsed, and spaces dropped: "Zendegi Ba Tou" / "Zendegi Ba
+ * To", "Shah Doomad" / "Shah Dumad", "Gheyre Mamooli" / "Gheyre Mamoli",
+ * "Jooneh Khodet" / "Joone Khodet", "Pare Parvaz" / "Parparvaz". A client's
+ * list and a downloaded file routinely disagree this way, and each cost a
+ * right match 25-50 points. Only ever compared between two titles by the same
+ * artist (see `looseTitleScore`): merging o with u globally would blur
+ * English pairs like "Lost" / "Lust".
+ */
+function looseForm(norm: string): string {
+  return norm
+    .replace(/(?<=[^aeiou ])eh(?= |$)/g, "e") // the silent final he: -eh / -e
+    .replace(/ee/g, "i")
+    .replace(/o/g, "u") // vav: o, u, oo, ou
+    .replace(/(.)\1+/g, "$1") // doubled letters: "Yaar" / "Yar"
+    .replace(/ /g, ""); // joined or split words
+}
+
+/** Below this the loose spelling isn't evidence of anything: it takes about
+ * ten letters for one stray edit to stay above it. */
+const LOOSE_MIN = 0.9;
+/** Short titles are where o/u and doubled letters carry the meaning in
+ * English ("Lost" / "Lust", "Pool" / "Pol"), so they get no leeway. */
+const LOOSE_MIN_LEN = 8;
+
+function looseSimilarity(a: Prepared, b: Prepared): number {
+  if (!a.len || !b.len) return 0;
+  // "Part 1" and "Part 2" differ by one letter and are different tracks.
+  if (a.norm.replace(/\D/g, "") !== b.norm.replace(/\D/g, "")) return 0;
+  const la = looseForm(a.norm);
+  const lb = looseForm(b.norm);
+  if (la.length < LOOSE_MIN_LEN || lb.length < LOOSE_MIN_LEN) return 0;
+  const maxLen = la.length > lb.length ? la.length : lb.length;
+  // The epsilon: (1 - 0.9) * 10 is 0.9999999999999998 in floating point.
+  const budget = Math.floor((1 - LOOSE_MIN) * maxLen + 1e-9);
+  const d = levenshteinWithin(la, lb, budget);
+  return d > budget ? 0 : 1 - d / maxLen;
+}
+
+/**
+ * The structured score for a file whose artist plainly is the requested
+ * artist and whose title agrees once vowel spellings and spacing are let go
+ * (see `looseForm`); 0 when that isn't the case. Slightly discounted like a
+ * skeleton match, since spelling differences were forgiven to get there.
+ * Scripts without vowels are left to the skeleton comparison instead.
+ */
+function looseTitleScore(want: WantedEntry, id: TrackIdentity): number {
+  if (!id.artistP.len || !id.titleP.len || id.artistP.abjad || id.titleP.abjad) return 0;
+  const pairs: [Prepared, Prepared][] = [];
+  if (want.artist) pairs.push([want.artistP, want.titleP], [want.artistP, want.coreP]);
+  else if (want.split) pairs.push([want.split.left, want.split.right], [want.split.right, want.split.left]);
+  let best = 0;
+  for (const [artist, title] of pairs) {
+    if (artist.abjad || title.abjad) continue;
+    const a = artistAgreement(artist, id.artistP);
+    if (a < SAME_ARTIST) continue;
+    let t = looseSimilarity(title, id.titleP);
+    if (id.coreTitleP !== id.titleP) t = Math.max(t, looseSimilarity(title, id.coreTitleP));
+    if (t < LOOSE_MIN) continue;
+    const s = t * SKELETON_FACTOR * 0.62 + Math.min(1, a) * 0.38;
+    if (s > best) best = s;
+  }
+  return best;
+}
+
+/**
  * `minScore` is the lowest final score the caller would still keep. Every
  * text comparison can be capped by it, because the only things that lift a
  * text score on its way to the final score are the duration bonus (at most
@@ -932,6 +1048,16 @@ function scoreIdentity(want: WantedEntry, id: TrackIdentity, minScore = 0): Matc
     const structured = titleScore * 0.62 + artistScore * 0.38;
     if (structured > best) {
       best = structured;
+      bestVia = "tags";
+    }
+  }
+
+  // Same artist, title spelled another way (Persian in Latin letters).
+  // Only worth working out while the plain comparison is short of confident.
+  if (best < CONFIDENT_THRESHOLD) {
+    const loose = looseTitleScore(want, id);
+    if (loose > best) {
+      best = loose;
       bestVia = "tags";
     }
   }
@@ -1058,11 +1184,11 @@ interface CollectionIndex {
 const PREFIX_LEN = 3;
 
 /**
- * Index keys for one string. Skeleton tokens (for Hebrew ↔ Latin) live in
+ * Index keys for one string. Skeleton tokens (for Hebrew/Persian ↔ Latin) live in
  * their own namespaces so they never widen a same-script shortlist: a
  * library track posts its skeleton under "~", and additionally under "^" when
- * it is itself Hebrew. A Hebrew entry looks up "~" (every track's skeleton);
- * any other entry looks up "^" (only Hebrew tracks' skeletons).
+ * it is itself Hebrew or Persian. Such an entry looks up "~" (every track's skeleton);
+ * any other entry looks up "^" (only those tracks' skeletons).
  */
 function keysOf(p: Prepared, into: Set<string>, side: "track" | "entry" = "track"): void {
   for (const t of p.tokens) {
@@ -1074,9 +1200,9 @@ function keysOf(p: Prepared, into: Set<string>, side: "track" | "entry" = "track
     if (t.length < 2) continue;
     if (side === "track") {
       into.add(`~${t}`);
-      if (p.hebrew) into.add(`^${t}`);
+      if (p.abjad) into.add(`^${t}`);
     } else {
-      into.add(p.hebrew ? `~${t}` : `^${t}`);
+      into.add(p.abjad ? `~${t}` : `^${t}`);
     }
   }
 }

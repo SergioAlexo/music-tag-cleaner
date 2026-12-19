@@ -3945,3 +3945,39 @@ ticked; the row keeps its `guessed: Hebrew has no vowels — check before
 applying` note and the toast says how many to check. Arabic, Thai and Japanese
 guesses still start unticked (`buildScriptPreview` in `cyrillicLatin.ts`).
 Verified: vitest (Hebrew preview test updated), `tsc --noEmit`.
+
+
+### 101. Persian lists: bare numbering, Latin vowel spellings, Persian script
+
+A client's wedding list ("1 Mobarakeh – Mansour", " 2 Aghaye Damad – Martik",
+62 lines, Title – Artist) exposed three gaps in typed-list matching:
+
+- **Bare numbers stayed in the line.** `stripListDecoration` only knows "1.",
+  "1)", "1 -". `parseImportInput` now strips a bare "N " too, but only when the
+  list proves it is numbering: 3+ lines, every one starting with a number, the
+  numbers rising. "24K Magic", a lone "99 Problems" or a list where only some
+  lines start with a number are untouched (`hasBareNumbering`).
+- **Latin-letter Persian has no fixed vowel spelling.** Tou/To, Doomad/Dumad,
+  Jooneh/Joone, Mamooli/Mamoli, Khanoom/Khanum scored 61–75% (ask), "Pare
+  Parvaz" vs a "Parparvaz" file 46% (missing). New `looseTitleScore` in
+  `ytMatch.ts`: when the file's artist is the requested artist (≥ 0.8), the
+  titles are compared with o/u/oo/ou, ee/i, final -eh/-e, doubled letters and
+  spaces folded (`looseForm`); ≥ 0.9 there scores like a skeleton match. Not
+  done globally (English "Lost"/"Lust"); titles under 8 letters and titles
+  whose digits differ ("Part 1"/"Part 2") get no leeway.
+- **Persian-script tags were never found** from Latin lines. `transliterate`
+  now maps Persian/Arabic letters like Hebrew (vav = v at word start else u,
+  silent final he dropped, harakat/tatweel/ZWNJ removed, Persian digits →
+  ASCII); `Prepared.hebrew` became `abjad` (Hebrew or Persian), so the
+  skeleton comparison and its index namespaces cover both. "Mobarakeh" and
+  "مبارکه" are both "mbrh".
+
+**Verification.** vitest (570 pass; new tests in `ytListInput.test.ts` and
+"Persian names" in `ytMatch.test.ts`), `npm run build`. The 62-song list
+against the owner's real index (4,263 tracks, no Persian music): still 0
+matched; 4 weak "ask" guesses at 53–65% (was 2) — the extra two appear because
+the numbers are now gone and the existing scorer rates e.g. "Bemoonam – Sami
+Beigi" 53% like Beyonce "Baby Boy"; never auto-accepted. Against a made-up
+Latin-tagged Persian library: 31 of 31 owned songs matched (was 24 matched,
+6 ask, 1 missed); against a Persian-script library: 9 of 10 matched, "Aroosi"
+↔ "عروسی" at 58% asks (ayin-initial words have a thin skeleton).

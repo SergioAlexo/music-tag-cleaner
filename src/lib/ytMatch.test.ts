@@ -688,3 +688,62 @@ describe("DJ-pool edit labels and bracketed subtitles", () => {
     expect(m.status).not.toBe("matched");
   });
 });
+
+// A client's Persian wedding list, typed in Latin letters "Title – Artist",
+// against files tagged in Latin with other vowel spellings, or in Persian script.
+describe("Persian names", () => {
+  const collection: [string, string][] = [
+    ["Moein", "Zendegi Ba To"],
+    ["Viguen", "Shah Dumad"],
+    ["Black Cats", "Joone Khodet"],
+    ["Mohsen Chavoshi", "Gheyre Mamoli"],
+    ["Barobax", "Soosan Khanum"],
+    ["Arian Band", "Parparvaz"],
+    ["Mehrshad", "Masalan"],
+    ["منصور", "مبارکه"],
+    ["معین", "نامه"],
+    ["ساسی", "مارمولک"],
+    ["بهنام بانی", "شب عشق"],
+  ];
+  const files = collection.map(([a, t]) => file(`C:/m/${a} - ${t}.mp3`));
+  const tags = Object.fromEntries(collection.map(([artist, title], i) => [files[i].path, tag({ artist, title })]));
+  const run = (...titles: string[]) =>
+    matchPlaylist(titles.map((t, i) => ({ ...entry(i, t), source: "text" as const })), files, tags).map((m) =>
+      m.status === "matched" ? tags[m.candidates[0].path].title : m.status,
+    );
+
+  it("matches Latin vowel spellings and joined words by the same artist", () => {
+    expect(
+      run(
+        "Zendegi Ba Tou – Moein",
+        "Shah Doomad – Viguen",
+        "Jooneh Khodet – Black Cats",
+        "Gheyre Mamooli – Mohsen Chavoshi",
+        "Soosan Khanoom – Barobax",
+        "Pare Parvaz – Arian Band",
+      ),
+    ).toEqual(["Zendegi Ba To", "Shah Dumad", "Joone Khodet", "Gheyre Mamoli", "Soosan Khanum", "Parparvaz"]);
+  });
+
+  it("matches Latin lines to Persian-script tags", () => {
+    expect(run("Mobarakeh – Mansour", "Marmoolak – Sasy", "Shabe Eshgh – Behnam Bani")).toEqual([
+      "مبارکه",
+      "مارمولک",
+      "شب عشق",
+    ]);
+    expect(foldForMatch("مبارکه")).toBe("mbark");
+  });
+
+  it("never accepts another song by the same artist", () => {
+    // Bahareh by Mehrshad isn't owned; Masalan by Mehrshad is.
+    for (const s of run("Bahareh – Mehrshad", "Doret Begardam – Mehrshad", "Khalegh – Moein")) {
+      expect(s).not.toBe("Masalan");
+      expect(s).not.toBe("Zendegi Ba To");
+    }
+  });
+
+  it("never forgives a spelling across different artists", () => {
+    const [m] = matchPlaylist([{ ...entry(0, "Zendegi Ba Tou – Ebi"), source: "text" as const }], files, tags);
+    expect(m.status).not.toBe("matched");
+  });
+});
