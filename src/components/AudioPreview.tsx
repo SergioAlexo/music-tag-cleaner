@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { Pause, Play } from "lucide-react";
 import {
@@ -70,11 +70,40 @@ export function AudioPreview({
 }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const ownerRef = useRef<object>({});
-  const [ready, setReady] = useState(false);
+  const scrubbingRef = useRef(false);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [loadedDuration, setLoadedDuration] = useState(0);
   const hasHint = durationSecs != null && durationSecs > 0;
+
+  // Must be referentially stable. takeOverPlayback pre-empts any registered
+  // stopper that isn't `=== stop`, so a per-render `pause` made a player stop
+  // *itself* on its next takeover — every scrub tick while paused paused the
+  // element again and aborted the play() the previous tick had just started,
+  // which left the bar dead ("sometimes doesn't work at all").
+  const pause = useCallback(() => {
+    audioRef.current?.pause();
+    setPlaying(false);
+  }, []);
+
+  const startPlay = () => {
+    const el = audioRef.current;
+    if (!el) return;
+    takeOverPlayback(pause);
+    void el.play().then(
+      () => setPlaying(true),
+      (err) => {
+        // AbortError = a newer load/seek superseded this call; the newer one
+        // decides the state.
+        if (err?.name !== "AbortError") setPlaying(false);
+      },
+    );
+  };
+
+  const ensureLoaded = () => {
+    const el = audioRef.current;
+    if (el && !el.getAttribute("src")) el.src = convertFileSrc(path);
+  };
 
   useEffect(() => {
     // This must run on every `path` change, not just mount: the YouTube-import
@@ -92,7 +121,6 @@ export function AudioPreview({
         el.src = convertFileSrc(path);
       }
     }
-    setReady(!hasHint);
     setPlaying(false);
     setTime(0);
     setLoadedDuration(0);
@@ -124,10 +152,7 @@ export function AudioPreview({
     const value = seekTargetSecs(ms, duration);
     el.currentTime = value;
     setTime(value);
-    if (!playing) {
-      takeOverPlayback(pause);
-      void el.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
-    }
+    if (el.paused) startPlay();
   };
   useEffect(
     () =>
@@ -139,30 +164,16 @@ export function AudioPreview({
     [path],
   );
 
-  const pause = () => {
-    audioRef.current?.pause();
-    setPlaying(false);
-  };
-
-  const ensureLoaded = () => {
-    const el = audioRef.current;
-    if (el && !ready) {
-      el.src = convertFileSrc(path);
-      setReady(true);
-    }
-  };
-
   const toggle = (e: React.MouseEvent) => {
     e.stopPropagation();
     const el = audioRef.current;
     if (!el) return;
-    if (playing) {
+    if (!el.paused) {
       pause();
       return;
     }
     ensureLoaded();
-    takeOverPlayback(pause);
-    void el.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+    startPlay();
   };
 
   const seek = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -176,10 +187,9 @@ export function AudioPreview({
     // even on the very first click before anything has played.
     el.currentTime = value;
     setTime(value);
-    if (!playing) {
-      takeOverPlayback(pause);
-      void el.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
-    }
+    // `el.paused` flips synchronously on play(), unlike `playing` state, so a
+    // drag doesn't fire a play() per tick.
+    if (el.paused) startPlay();
   };
 
   return (
@@ -187,7 +197,11 @@ export function AudioPreview({
       <audio
         ref={audioRef}
         preload={hasHint ? "none" : "metadata"}
-        onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+        onTimeUpdate={(e) => {
+          // While dragging, the thumb follows the pointer, not the (lagging)
+          // playhead — otherwise timeupdate yanks it back mid-drag.
+          if (!scrubbingRef.current) setTime(e.currentTarget.currentTime);
+        }}
         onLoadedMetadata={(e) => setLoadedDuration(e.currentTarget.duration || 0)}
         onEnded={() => {
           setPlaying(false);
@@ -213,6 +227,10 @@ export function AudioPreview({
         value={time}
         onChange={seek}
         onMouseDown={(e) => e.stopPropagation()}
+        onPointerDown={() => (scrubbingRef.current = true)}
+        onPointerUp={() => (scrubbingRef.current = false)}
+        onPointerCancel={() => (scrubbingRef.current = false)}
+        onBlur={() => (scrubbingRef.current = false)}
         disabled={!duration}
         className={cn(
           "cursor-pointer accent-[var(--primary)] disabled:opacity-40",
