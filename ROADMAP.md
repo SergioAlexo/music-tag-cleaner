@@ -3995,3 +3995,16 @@ counted 0 bytes), and Inspect on an indexed-only track reads its real tags via
 The scan itself still fingerprints the audio.
 
 **Verification.** `npm run build`, `duplicates.test.ts` (24 pass).
+
+### 103. Strip accents from letters — v0.29.3
+
+The owner kept finding one more accented letter and adding a replacement rule
+for it. That never ends (hundreds of letters), and a rule for "é" misses the
+same letter stored as "e" plus a combining mark. Settings → Standardize now has
+a **Strip accents from letters** switch (`foldAccents`, off by default,
+settings v32): `foldLatinAccents` drops the marks from Latin letters only (й,
+ё, が keep theirs) and maps the ones NFD can't split (ø, ł, æ, ß, …). The
+user's replacement rules run first, so ö → oe still wins.
+
+**Verification.** vitest (574 pass, new "foldLatinAccents" tests), `npm run
+build`. Not tried in the running app before release.

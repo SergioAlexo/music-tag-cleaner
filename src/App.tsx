@@ -850,7 +850,8 @@ export default function App() {
   const runCharacterRules = () =>
     runStandardize(
       "standardize",
-      (value) => applyReplacements(value, settingsRef.current.replacements),
+      (value) =>
+        applyReplacements(value, settingsRef.current.replacements, settingsRef.current.foldAccents),
       "Nothing to change with the current character rules",
     );
 

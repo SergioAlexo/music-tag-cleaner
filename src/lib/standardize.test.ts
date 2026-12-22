@@ -4,6 +4,7 @@ import {
   applyCapitalization,
   applyCasingExceptions,
   applyReplacements,
+  foldLatinAccents,
   buildRenameStem,
   buildTrackIdMigrationPreview,
   formatTrackId,
@@ -370,5 +371,24 @@ describe("buildTrackIdMigrationPreview", () => {
     const map = { "/a.mp3": tagData({ trackNumber: "12345", trackId: "" }) };
     expect(buildTrackIdMigrationPreview(["/a.mp3"], map, 5)).toHaveLength(2);
     expect(buildTrackIdMigrationPreview(["/a.mp3"], map, 6)).toEqual([]);
+  });
+});
+
+describe("foldLatinAccents", () => {
+  it("strips marks whether the letter is precomposed or uses a combining mark", () => {
+    expect(foldLatinAccents("Beyonc\u00e9 Beyonce\u0301 Zo\u00eb Ñu")).toBe("Beyonce Beyonce Zoe Nu");
+  });
+
+  it("handles letters that do not decompose", () => {
+    expect(foldLatinAccents("Røyksopp Łódź Æther Straße")).toBe("Royksopp Lodz AEther Strasse");
+  });
+
+  it("leaves other scripts alone", () => {
+    expect(foldLatinAccents("Йёлка が 한")).toBe("Йёлка が 한");
+  });
+
+  it("runs after the user's rules, so a specific rule wins", () => {
+    expect(applyReplacements("Möbius é", [{ from: "ö", to: "oe", enabled: true }], true)).toBe("Moebius e");
+    expect(applyReplacements("é", [])).toBe("é");
   });
 });

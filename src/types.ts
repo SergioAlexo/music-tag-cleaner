@@ -340,6 +340,8 @@ export interface Settings {
   sidebarCollapsed: boolean;
   /** Character replacement rules for the Standardize action. */
   replacements: CharReplacement[];
+  /** Also turn every accented Latin letter into its plain form (é → e). */
+  foldAccents: boolean;
   capitalization: Capitalization;
   /** Tokens ("AC/DC", "feat.", "McFly", …) that Capitalize/Title Case always
    * renders exactly as stored here, overriding its default recasing. */

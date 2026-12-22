@@ -1524,6 +1524,13 @@ export function SettingsPage({
             />
           </Row>
 
+          <Row
+            label="Strip accents from letters"
+            hint="é → e, ñ → n, ü → u, ø → o on every accented Latin letter. Your replacement rules run first; Cyrillic and other scripts are left alone."
+          >
+            <Toggle checked={settings.foldAccents} onChange={(v) => set("foldAccents", v)} />
+          </Row>
+
           <div className="border-t py-3">
             <div className="mb-2 text-sm font-medium">Character replacements</div>
             <div className="space-y-2">

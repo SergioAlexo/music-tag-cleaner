@@ -10,7 +10,7 @@ import { DEFAULT_FLAG_EXTRA_CHARS, DEFAULT_REPLACEMENTS } from "../lib/standardi
 import { ALIAS_FIELDS, normalizeNamePairs } from "../lib/cyrillicLatin";
 
 // 22 is reserved for C1 (playlists), 25 for F2; gaps are fine.
-export const CURRENT_SETTINGS_VERSION = 31;
+export const CURRENT_SETTINGS_VERSION = 32;
 
 export const DEFAULT_SETTINGS: Settings = {
   aiBackend: "ollama",
@@ -69,6 +69,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sidebarWidth: 220,
   sidebarCollapsed: false,
   replacements: DEFAULT_REPLACEMENTS,
+  foldAccents: false,
   capitalization: "asis",
   casingExceptions: [],
   highlightSymbols: false,
@@ -320,6 +321,7 @@ export function migrate(s: Settings, savedVersion: number): Settings {
     // artists (it shipped with titles off by default in v29).
     next.cyrLatinConvertTitle = true;
   }
+  // v32: foldAccents (off). Filled in by the DEFAULT_SETTINGS merge.
   next.settingsVersion = CURRENT_SETTINGS_VERSION;
   return next;
 }

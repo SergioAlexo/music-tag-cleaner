@@ -37,8 +37,37 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Applies enabled character replacements (literal, all occurrences). */
-export function applyReplacements(value: string, rules: CharReplacement[]): string {
+/** Latin letters whose stroke or ligature is part of the glyph, so NFD can't split it off. */
+const UNSPLITTABLE: Record<string, string> = {
+  ø: "o", Ø: "O", ł: "l", Ł: "L", đ: "d", Đ: "D", ð: "d", Ð: "D", ħ: "h", Ħ: "H",
+  ı: "i", æ: "ae", Æ: "AE", œ: "oe", Œ: "OE", ß: "ss", ẞ: "SS", þ: "th", Þ: "Th",
+};
+
+/**
+ * Plain Latin letters for accented ones (é → e, ñ → n, ø → o). One rule per
+ * letter never ends: there are hundreds, and each can also be stored as a
+ * letter plus a separate combining mark that looks identical but doesn't match.
+ *
+ * Latin only: the marks in й, ё or が make them different letters.
+ */
+export function foldLatinAccents(value: string): string {
+  return value
+    .replace(/\P{M}\p{M}*/gu, (cluster) => {
+      const split = cluster.normalize("NFD");
+      return /^\p{Script=Latin}/u.test(split) ? split.replace(/\p{M}/gu, "") : cluster;
+    })
+    .replace(/[øØłŁđĐðÐħĦıæÆœŒßẞþÞ]/g, (ch) => UNSPLITTABLE[ch]);
+}
+
+/**
+ * Applies enabled character replacements (literal, all occurrences), then
+ * optionally folds accents. Rules run first so a specific one (ö → oe) wins.
+ */
+export function applyReplacements(
+  value: string,
+  rules: CharReplacement[],
+  foldAccents = false,
+): string {
   let out = value;
   for (const r of rules) {
     if (!r.enabled || !r.from) continue;
@@ -48,7 +77,7 @@ export function applyReplacements(value: string, rules: CharReplacement[]): stri
       out = out.split(r.from).join(r.to);
     }
   }
-  return collapseSpaces(out);
+  return collapseSpaces(foldAccents ? foldLatinAccents(out) : out);
 }
 
 /** Removes every character listed in `chars` from the value. */
