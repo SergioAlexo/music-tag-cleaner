@@ -14,9 +14,9 @@
  *    run. Conversions are staged; `presets.apply` writes only into the output
  *    folder you pass and always asks the person first.
  *  - Optional `requires: { engines: [{ id, version }] }` declares a host-managed
- *    engine (e.g. `presetforge`, version range like ">=0.1"). The app installs it
+ *    engine (e.g. `synthport`, version range like ">=0.1"). The app installs it
  *    from its own allowlisted index; `presets.*` only work while a plugin that
- *    requires `presetforge` is enabled.
+ *    requires `synthport` is enabled.
  */
 
 /** The tags the app hands to column code and `track.get` (field names as shown in the Columns menu). */

@@ -75,7 +75,7 @@ Some plugins need a heavy helper program that cannot fit in a store zip (a
 plugin API v1 is unchanged, so a manifest without it behaves as before.
 
 ```json
-"requires": { "engines": [{ "id": "presetforge", "version": ">=0.1" }] }
+"requires": { "engines": [{ "id": "synthport", "version": ">=1.0" }] }
 ```
 
 - `id` is an engine the app knows (lowercase letters, digits, hyphens);
@@ -83,7 +83,7 @@ plugin API v1 is unchanged, so a manifest without it behaves as before.
 - Plugins never supply a download URL. The app downloads engines only from its
   own built-in, checksummed index, and the review dialog shows each required
   engine as installed or not installed, with an Install button.
-- Host actions that drive an engine (`presets.*` for `presetforge`) work only
+- Host actions that drive an engine (`presets.*` for `synthport`) work only
   while an enabled, approved plugin declares that engine in `requires.engines`.
   Without one they answer "Install the Preset Translator plugin".
 
@@ -164,19 +164,22 @@ raw file is fine). Put its address in Plugins -> Store.
 ## Developing the Preset Translator
 
 The `preset-translator` example plugin (`plugins-examples/preset-translator/`)
-drives the `presetforge` Python engine through the `presets.*` actions. Without
-a released engine, run it from source:
-
-1. Install the engine's Python deps (Python 3.11+): see `presetforge/`.
-2. Point the app at the dev shim, then start the app:
+drives [synthport](https://github.com/SergioAlexo/synthport), a separate
+command-line converter in its own repo, through the `presets.*` actions. It has
+no released download yet, so build it (`python build.py` there), then either
+copy `dist\synthport.exe` to
+`%APPDATA%\com.sopas.musictagcleaner\engines\synthport\1.0.0\`, or point a
+development run at it:
 
 ```powershell
-$env:MTC_PRESETFORGE = "$PWD\presetforge\dev\presetforge.cmd"
+$env:MTC_SYNTHPORT = "$HOME\Documents\claude\synthport\dist\synthport.exe"
+```
+
+```powershell
 npm run tauri dev
 ```
 
-The shim runs `python -m presetforge <args>` with `%PRESETFORGE_PYTHON%` if set
-(a specific python.exe or venv), otherwise `py -3`. Install the plugin from the
+Install the plugin from the
 Plugins page (Load from folder), approve it, then use the Presets toolbar button.
 The `presets.*` actions (except `presets.open`) stay locked until an enabled,
-approved plugin declares `requires.engines` with `presetforge`.
+approved plugin declares `requires.engines` with `synthport`.

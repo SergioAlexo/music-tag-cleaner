@@ -2606,7 +2606,7 @@ This rewrites the ${meta.singular} tag on ${
       savePatch,
       notify,
       files: filesApi.files,
-      presetsPluginActive: () => pluginManager.hasEnabledEngine("presetforge"),
+      presetsPluginActive: () => pluginManager.hasEnabledEngine("synthport"),
       selectedPaths: filesApi.selectedPaths,
       setSelection: (paths) => {
         filesApi.setAll(false);

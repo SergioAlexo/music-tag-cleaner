@@ -17,16 +17,16 @@ describe("manifest validation", () => {
   });
 
   it("validates the optional requires.engines", () => {
-    const ok = validateManifest(baseManifest({ requires: { engines: [{ id: "presetforge", version: ">=0.1" }] } }));
-    expect(ok.ok && ok.manifest.requires?.engines?.[0].id).toBe("presetforge");
+    const ok = validateManifest(baseManifest({ requires: { engines: [{ id: "synthport", version: ">=0.1" }] } }));
+    expect(ok.ok && ok.manifest.requires?.engines?.[0].id).toBe("synthport");
     const none = validateManifest(baseManifest());
     expect(none.ok && none.manifest.requires).toBeUndefined();
     const bad = (requires: unknown) => validateManifest(baseManifest({ requires }));
     expect(bad("x").ok).toBe(false);
-    expect(bad({ engines: "presetforge" }).ok).toBe(false);
+    expect(bad({ engines: "synthport" }).ok).toBe(false);
     expect(bad({ engines: [{ id: "Bad Id", version: ">=0.1" }] }).ok).toBe(false);
-    expect(bad({ engines: [{ id: "presetforge", version: "latest" }] }).ok).toBe(false);
-    expect(bad({ engines: [{ id: "presetforge" }] }).ok).toBe(false);
+    expect(bad({ engines: [{ id: "synthport", version: "latest" }] }).ok).toBe(false);
+    expect(bad({ engines: [{ id: "synthport" }] }).ok).toBe(false);
     expect(bad({ engines: [{ id: "a-b", version: "1" }, { id: "a-b", version: "1" }] }).ok).toBe(false);
   });
 
@@ -314,15 +314,15 @@ describe("manager: approval gate", () => {
   it("hasEnabledEngine is true only for an enabled, approved plugin that requires the engine", async () => {
     const t = makeEnv();
     const { manager, backend } = makeManager(t);
-    const m = JSON.stringify(baseManifest({ requires: { engines: [{ id: "presetforge", version: ">=0.1" }] } }), null, 2);
+    const m = JSON.stringify(baseManifest({ requires: { engines: [{ id: "synthport", version: ">=0.1" }] } }), null, 2);
     backend.files.set("demo", { id: "demo", manifest: m, code: null });
     await manager.refresh();
-    expect(manager.hasEnabledEngine("presetforge")).toBe(false); // not reviewed
+    expect(manager.hasEnabledEngine("synthport")).toBe(false); // not reviewed
     await manager.approveInstalled("demo");
-    expect(manager.hasEnabledEngine("presetforge")).toBe(true);
+    expect(manager.hasEnabledEngine("synthport")).toBe(true);
     expect(manager.hasEnabledEngine("other")).toBe(false);
     await manager.disable("demo");
-    expect(manager.hasEnabledEngine("presetforge")).toBe(false);
+    expect(manager.hasEnabledEngine("synthport")).toBe(false);
   });
 
   it("an invalid proposal returns the problems", async () => {

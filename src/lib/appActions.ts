@@ -37,7 +37,7 @@ export interface AppEnv {
   savePatch: (patch: Partial<Settings>) => void;
   notify: ActionCtx["notify"];
 
-  /** True when an enabled, approved plugin declares `requires.engines` with `presetforge`. */
+  /** True when an enabled, approved plugin declares `requires.engines` with `synthport`. */
   presetsPluginActive: () => boolean;
 
   files: AudioFile[];
@@ -96,7 +96,7 @@ export interface AppEnv {
     }) => Promise<unknown> | void;
     openConvert: () => void;
     openStems: () => Promise<unknown> | void;
-    /** Opens the Presets dialog; `available` is false when no enabled plugin requires the presetforge engine. */
+    /** Opens the Presets dialog; `available` is false when no enabled plugin requires the synthport engine. */
     openPresets: (opts: { folder?: string; available: boolean }) => void;
     /** Asks the person to confirm writing converted presets (every call). */
     confirmPresetsApply: (outputDir: string, count: number | null) => Promise<boolean>;
@@ -809,7 +809,7 @@ export function registerAppActions(reg: ActionRegistry, get: () => AppEnv): void
     },
   });
 
-  // ---- synth presets (Preset Translator plugin + presetforge engine) ----------
+  // ---- synth presets (Preset Translator plugin + synthport engine) ----------
   // Thin wrappers over the Rust commands; every action except presets.open needs
   // the plugin that declares the engine, so the app stays inert without it.
   const presetsGate = () => {
@@ -830,7 +830,7 @@ export function registerAppActions(reg: ActionRegistry, get: () => AppEnv): void
   reg.register({
     id: "presets.scan",
     title: "Scan for synth presets",
-    description: "Lists preset files (Serum, Serum 2, Vital) under the given files/folders: synth, name and whether they can be converted. Changes nothing.",
+    description: "Lists preset files (Serum, Serum 2, Surge XT, DX7 and others) under the given files/folders: synth, name and whether they can be converted. Changes nothing.",
     params: obj({ paths: paths("Preset files or folders") }, ["paths"]),
     readOnly: true,
     run: (p: { paths: string[] }) => {

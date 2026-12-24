@@ -1,13 +1,13 @@
 {
   "id": "preset-translator",
   "name": "Preset Translator",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "Music Tag Cleaner",
-  "description": "Converts Serum and Serum 2 presets to Vital. Adds a Presets toolbar button; needs the presetforge engine.",
+  "description": "Converts presets from Serum, Surge XT, DX7 and other synths to Vital. Adds a Presets toolbar button; needs the synthport engine.",
   "apiVersion": 1,
   "kind": "plugin",
   "permissions": ["presets", "ui.control"],
-  "requires": { "engines": [{ "id": "presetforge", "version": ">=0.1" }] },
+  "requires": { "engines": [{ "id": "synthport", "version": ">=1.0" }] },
   "entry": "index.js",
   "contributes": {
     "buttons": [

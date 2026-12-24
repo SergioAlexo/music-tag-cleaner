@@ -29,7 +29,7 @@ import { basename } from "../types";
 import type { Notify } from "../hooks/useFiles";
 import { Badge, Button, cn } from "./ui";
 
-const PRESET_EXTENSIONS = ["fxp", "SerumPreset", "vital"];
+const PRESET_EXTENSIONS = ["fxp", "SerumPreset", "syx"];
 const ROW_H = 32;
 
 type Busy = null | "scan" | "convert" | "verify" | "apply";
@@ -298,7 +298,7 @@ export function PresetsDialog({
                         <Loader2 className="h-4 w-4 animate-spin" /> Scanning...
                       </span>
                     ) : (
-                      "Serum, Serum 2 and Vital presets are supported. Nothing is written until you press Apply."
+                      "Serum, Serum 2, Surge XT, DX7 and other synth presets. Nothing is written until you press Apply."
                     )}
                   </div>
                 ) : (
@@ -346,7 +346,7 @@ export function PresetsDialog({
                           <td className="truncate pr-2" title={i.path}>
                             {i.name || basename(i.path)}
                           </td>
-                          <td>{SYNTH_LABEL[i.synth]}</td>
+                          <td>{SYNTH_LABEL[i.synth] ?? i.synth}</td>
                           <td>{statusCell(i)}</td>
                           <td>{verifyCell(i)}</td>
                         </tr>

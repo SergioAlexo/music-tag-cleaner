@@ -1,5 +1,5 @@
-// Converts a folder of Serum / Serum 2 presets to Vital through the presets.* host
-// actions. The heavy lifting happens in the presetforge engine; this plugin only
+// Converts a folder of synth presets to Vital through the presets.* host
+// actions. The heavy lifting happens in the synthport engine; this plugin only
 // wires settings to the actions and opens the dialog, where the user reviews and applies.
 mtc.registerAction("convertFolder", async ({ folder }) => {
   if (!folder) throw new Error("Pick a folder to convert");

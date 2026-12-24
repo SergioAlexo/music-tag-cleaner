@@ -4008,3 +4008,20 @@ user's replacement rules run first, so ö → oe still wins.
 
 **Verification.** vitest (574 pass, new "foldLatinAccents" tests), `npm run
 build`. Not tried in the running app before release.
+
+### 104. Preset converter moved out to synthport
+
+**What.** The Python engine that lived in `presetforge/` is now
+[synthport](https://github.com/SergioAlexo/synthport), its own command-line app.
+The app looks for an engine called `synthport` (dev override `MTC_SYNTHPORT`);
+the in-repo copy is deleted. The Presets dialog now accepts `.syx` and shows
+Surge XT, DX7 and Rapid presets as convertible.
+
+**Why.** One converter to maintain, and the app gets what the separate tool
+gained: sound matching through the installed plugin, not only parameter
+translation. The message format between app and engine is unchanged.
+
+**How verified.** synthport's tests (including the app protocol), the app's
+TypeScript and Rust tests, and a scan / convert / verify round through the
+protocol with the built exe. Not tried in the app's window. `engines.json` is
+still empty, so there is no in-app download.

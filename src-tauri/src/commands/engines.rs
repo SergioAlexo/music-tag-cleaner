@@ -1,5 +1,5 @@
 //! Downloadable engines (heavy helper programs the host manages, such as the
-//! presetforge preset converter). The compiled-in index (`engines.json`) is the
+//! synthport preset converter). The compiled-in index (`engines.json`) is the
 //! only place a download URL can come from; callers pass an engine id, never a
 //! URL. Binaries live in `<app data>/engines/<id>/<version>/`.
 //!
@@ -23,7 +23,7 @@ use super::plugin_store::url_allowed;
 const INDEX_JSON: &str = include_str!("../../engines.json");
 
 /// Env override for development: an executable or a `.cmd`/`.bat` path.
-const OVERRIDE_ENV: &str = "MTC_PRESETFORGE";
+const OVERRIDE_ENV: &str = "MTC_SYNTHPORT";
 
 const MAX_ENTRIES: usize = 20_000;
 const MAX_TOTAL_BYTES: u64 = 3 * 1024 * 1024 * 1024;
@@ -133,21 +133,21 @@ fn override_path() -> Option<PathBuf> {
     Some(PathBuf::from(v))
 }
 
-/// Resolves the presetforge executable (dev override first, then the newest
+/// Resolves the synthport executable (dev override first, then the newest
 /// installed version).
-pub(crate) fn presetforge_exe(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn synthport_exe(app: &AppHandle) -> Result<PathBuf, String> {
     if let Some(p) = override_path() {
         return Ok(p);
     }
     let root = engines_root(app)?;
-    match find_installed(&root, "presetforge") {
+    match find_installed(&root, "synthport") {
         Some((_, exe)) => Ok(exe),
-        None => Err("The presetforge engine is not installed".to_string()),
+        None => Err("The synthport engine is not installed".to_string()),
     }
 }
 
 fn status_for(root: &Path, id: &str, idx: &[IndexEntry]) -> EngineStatus {
-    let dev = if id == "presetforge" {
+    let dev = if id == "synthport" {
         override_path()
     } else {
         None
@@ -180,7 +180,7 @@ pub async fn engines_status(app: AppHandle) -> Result<Vec<EngineStatus>, String>
     tauri::async_runtime::spawn_blocking(move || {
         let root = engines_root(&app)?;
         let idx = index();
-        let mut ids: Vec<String> = vec!["presetforge".to_string()];
+        let mut ids: Vec<String> = vec!["synthport".to_string()];
         for e in &idx {
             if !ids.contains(&e.id) {
                 ids.push(e.id.clone());
@@ -467,7 +467,7 @@ pub(crate) fn run_engine(
         .stderr(Stdio::piped());
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("Could not start the presetforge engine: {e}"))?;
+        .map_err(|e| format!("Could not start the synthport engine: {e}"))?;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
 
@@ -515,7 +515,7 @@ pub(crate) fn run_engine(
                 .last()
                 .cloned()
                 .unwrap_or_else(|| format!("exited with {status}"));
-            Err(format!("The presetforge engine failed: {detail}"))
+            Err(format!("The synthport engine failed: {detail}"))
         }
     }
 }
@@ -589,7 +589,7 @@ mod tests {
     fn extractor_unpacks_normal_files() {
         let dir = temp_dir("ok");
         let z = dir.join("e.zip");
-        write_zip(&z, &[("presetforge.exe", b"MZ"), ("lib/data.bin", b"1234")]);
+        write_zip(&z, &[("synthport.exe", b"MZ"), ("lib/data.bin", b"1234")]);
         let out = dir.join("out");
         extract_engine_zip(&z, &out).unwrap();
         assert_eq!(fs::read(out.join("lib").join("data.bin")).unwrap(), b"1234");
@@ -635,12 +635,12 @@ mod tests {
     fn finds_the_highest_installed_version() {
         let root = temp_dir("ver");
         for v in ["0.9.0", "0.10.0"] {
-            let d = root.join("presetforge").join(v);
+            let d = root.join("synthport").join(v);
             fs::create_dir_all(&d).unwrap();
-            fs::write(d.join(exe_name("presetforge")), b"x").unwrap();
+            fs::write(d.join(exe_name("synthport")), b"x").unwrap();
         }
-        fs::create_dir_all(root.join("presetforge").join("0.11.0.tmp")).unwrap();
-        let (v, _) = find_installed(&root, "presetforge").unwrap();
+        fs::create_dir_all(root.join("synthport").join("0.11.0.tmp")).unwrap();
+        let (v, _) = find_installed(&root, "synthport").unwrap();
         assert_eq!(v, "0.10.0");
         let _ = fs::remove_dir_all(&root);
     }

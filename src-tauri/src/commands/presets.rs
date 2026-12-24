@@ -1,4 +1,4 @@
-//! Preset Translator host side: runs the presetforge engine
+//! Preset Translator host side: runs the synthport engine
 //! (`commands/engines.rs`) and enforces the write rules.
 //!
 //! Conversions are staged in `<app data>/presets-staging/<batchId>/`; nothing
@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
 
-use super::engines::{app_data, presetforge_exe, run_engine};
+use super::engines::{app_data, synthport_exe, run_engine};
 
 const REPORT_FILE: &str = "_report.json";
 
@@ -224,7 +224,7 @@ fn emit_batch_progress(app: &AppHandle, batch_id: &str, done: u64, total: u64, f
 pub async fn presets_scan(app: AppHandle, paths: Vec<String>) -> Result<Vec<ScanItem>, String> {
     check_paths(&paths)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let exe = presetforge_exe(&app)?;
+        let exe = synthport_exe(&app)?;
         let mut args: Vec<String> = vec!["scan".to_string(), "--json".to_string()];
         args.extend(paths);
         let data = run_engine(&exe, &args, |_, _, _| {})?;
@@ -249,7 +249,7 @@ fn convert_blocking(
     serum_root: Option<String>,
     max_frames: Option<u32>,
 ) -> Result<Vec<ConvertItem>, String> {
-    let exe = presetforge_exe(app)?;
+    let exe = synthport_exe(app)?;
     fs::create_dir_all(dir).map_err(|e| format!("Could not create the staging folder: {e}"))?;
     let mut args: Vec<String> = vec![
         "convert".to_string(),
@@ -324,7 +324,7 @@ fn staged_file(staging: &Path, item: &ConvertItem) -> Option<PathBuf> {
 pub async fn presets_verify(app: AppHandle, batch_id: String) -> Result<Vec<VerifyItem>, String> {
     let dir = existing_batch_dir(&app, &batch_id)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let exe = presetforge_exe(&app)?;
+        let exe = synthport_exe(&app)?;
         let report = read_report(&dir)?;
         let files: Vec<String> = report
             .items
