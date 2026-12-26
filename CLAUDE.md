@@ -20,7 +20,10 @@ requests mean this one.
   `release` profile (LTO, 1 codegen unit) takes ~11 min cold.
 - Release: push a `v*` tag → `.github/workflows/release.yml` builds + signs all
   three platforms into a **draft** release (~14 min) that is published by hand.
-  Bump version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`.
+  Bump version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`,
+  and add a `## <version>` section to `CHANGELOG.md` in plain words for users: the
+  workflow copies it to the release page and the in-app update screen. A test
+  fails while the current version has no section.
 
 ## Where things live
 | Area | Files |

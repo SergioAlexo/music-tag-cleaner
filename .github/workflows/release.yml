@@ -74,3 +74,36 @@ jobs:
           releaseName: "Music Tag Cleaner ${{ github.ref_name }}"
           releaseDraft: true
           prerelease: false
+
+  # Fills in the notes on the draft's page and in latest.json (the in-app update
+  # screen) from CHANGELOG.md. One job after all three platforms, because each of
+  # them rewrites latest.json. Notes that someone already wrote are kept.
+  notes:
+    needs: release
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The fallback lists commits since the last published release.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Fill in the release notes
+        run: |
+          mkdir notes
+          gh release download "$TAG" --pattern latest.json --dir notes
+          cp notes/latest.json before.json
+          previous=$(gh release view --json tagName --jq .tagName || true)
+          node scripts/release-notes.mjs "$TAG" notes "$previous"
+          if [ -z "$(gh release view "$TAG" --json body --jq .body)" ]; then
+            gh release edit "$TAG" --notes-file notes/notes.md
+          fi
+          if ! cmp -s before.json notes/latest.json; then
+            gh release upload "$TAG" notes/latest.json --clobber
+          fi

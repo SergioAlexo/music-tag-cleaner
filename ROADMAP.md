@@ -4070,3 +4070,18 @@ Mixxx libraries and checks that every file directly in both library folders is
 byte-identical afterwards. Opened in the development build and previewed Rekordbox → Mixxx.
 `engines.json` is still empty and truelibrary is private, so the button is
 hidden unless the engine is installed.
+
+### 107. Release notes fill themselves in
+
+**What.** `CHANGELOG.md` holds the notes for each version. After all three
+platforms are built, a `notes` job in `release.yml` runs
+`scripts/release-notes.mjs`, which puts the version's section on the draft's
+page and, without Markdown, in `latest.json` for the in-app update screen.
+
+**Why.** Both places were empty unless someone wrote them by hand after the
+build. A version without a section gets a list of its commits instead, and
+notes that already exist are never overwritten.
+
+**How verified.** Unit tests, and a run of the script on v0.30.0's real
+`latest.json`: only the notes changed. The workflow job itself first runs with
+the next tag.
