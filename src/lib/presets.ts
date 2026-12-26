@@ -3,7 +3,18 @@
  * return them (PLAN-preset-translator.md §10), plus small pure helpers shared by
  * the Presets dialog and the `presets.*` actions.
  */
-export type PresetSynth = "serum1" | "serum2" | "surge" | "dexed" | "rapid" | "vital" | "unknown";
+export type PresetSynth =
+  | "serum1"
+  | "serum2"
+  | "surge"
+  | "dexed"
+  | "rapid"
+  | "syntorial"
+  | "sylenth1"
+  | "spire"
+  | "audio"
+  | "vital"
+  | "unknown";
 
 export interface ScanItem {
   path: string;
@@ -48,6 +59,10 @@ export const SYNTH_LABEL: Record<PresetSynth, string> = {
   surge: "Surge XT",
   dexed: "Dexed / DX7",
   rapid: "Rapid",
+  syntorial: "Syntorial",
+  sylenth1: "Sylenth1",
+  spire: "Spire",
+  audio: "Recording",
   vital: "Vital",
   unknown: "Unknown",
 };

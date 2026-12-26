@@ -127,7 +127,11 @@ export function PresetsDialog({
     const p = await openDialog({
       multiple: true,
       title: "Choose preset files",
-      filters: [{ name: "Synth presets", extensions: PRESET_EXTENSIONS }],
+      // Syntorial presets have no extension, so only "All files" can show them.
+      filters: [
+        { name: "Synth presets", extensions: PRESET_EXTENSIONS },
+        { name: "All files (Syntorial presets have no extension)", extensions: ["*"] },
+      ],
     });
     if (Array.isArray(p) && p.length) void scan(p);
   };
@@ -298,7 +302,7 @@ export function PresetsDialog({
                         <Loader2 className="h-4 w-4 animate-spin" /> Scanning...
                       </span>
                     ) : (
-                      "Serum, Serum 2, Surge XT, DX7 and other synth presets. Nothing is written until you press Apply."
+                      "Serum, Serum 2, Surge XT, DX7, Syntorial and other synth presets. Nothing is written until you press Apply."
                     )}
                   </div>
                 ) : (

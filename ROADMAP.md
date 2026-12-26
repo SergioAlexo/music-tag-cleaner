@@ -4025,3 +4025,22 @@ translation. The message format between app and engine is unchanged.
 TypeScript and Rust tests, and a scan / convert / verify round through the
 protocol with the built exe. Not tried in the app's window. `engines.json` is
 still empty, so there is no in-app download.
+
+### 105. Latest rb-exp (0.4.1) and synthport
+
+**What.** `rb-exp` moves from 0.4.0 to 0.4.1 (rev `6be8ef6`): reading
+Rekordbox's `master.db` now also applies the committed changes in
+`master.db-wal`. The Presets dialog names Syntorial, Sylenth1, Spire and
+recordings, and its file picker has an "All files" choice, because Syntorial
+presets have no extension.
+
+**Why.** While Rekordbox is open, its newest changes can sit in the write-ahead
+log, so playlists, sync and USB export could read an older library. Current
+synthport also fixes the version stamp the real Vital refused ("created with a
+newer version"), reads Syntorial presets, and generates Serum's Basic Shapes
+instead of playing a sine.
+
+**How verified.** vitest (574 pass), `npm run build`, `cargo test` (308 pass,
+including a read of a copy of the real `master.db`), and a scan / convert /
+verify round with the built synthport through the app's protocol. Not tried in
+the app's window. `engines.json` is still empty, so there is no in-app download.

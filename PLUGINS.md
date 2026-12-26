@@ -172,7 +172,7 @@ copy `dist\synthport.exe` to
 development run at it:
 
 ```powershell
-$env:MTC_SYNTHPORT = "$HOME\Documents\claude\synthport\dist\synthport.exe"
+$env:MTC_SYNTHPORT = "$HOME\Documents\synthport\dist\synthport.exe"
 ```
 
 ```powershell
