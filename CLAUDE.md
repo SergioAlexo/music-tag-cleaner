@@ -30,6 +30,7 @@ requests mean this one.
 | Settings + migrations (`CURRENT_SETTINGS_VERSION`) | `src/hooks/useSettings.ts` — bump + add a migration step for any settings shape change; every save also lands in `settings.backup.json` (`commands/settings_backup.rs`), restored when the store comes back empty |
 | Search (one implementation everywhere; reads tags, not visible columns) | `src/lib/trackSearch.ts` |
 | Synth presets (Preset Translator: dialog, commands, engine) | `src/components/PresetsDialog.tsx`, `src/lib/presets.ts`, `src-tauri/src/commands/presets.rs` + `engines.rs`, the converter itself is the separate `synthport` repo (`..\synthport`), example plugin `plugins-examples/preset-translator/` |
+| What carries over between two DJ apps (preview, never writes) | `src/components/LibraryPreviewDialog.tsx`, `src/lib/libraryPreview.ts`, `src-tauri/src/commands/library_preview.rs`, the converter itself is the separate `truelibrary` repo, run as the `truelib` engine and only with `--dry-run` |
 | YouTube Music import page | `src/pages/YtMusicImportPage.tsx`, `src/components/LibrarySearchPanel.tsx` |
 | Import sessions (landing page, tabs), AI list organizer, links for typed songs | `src/lib/ytSessions.ts`, `ytListAI.ts`, `ytLinks.ts`, `src/components/ImportSessionsLanding.tsx`, `OrganizeListDialog.tsx` |
 | Playlist matcher / match log | `src/lib/ytMatch.ts` (+ tests), `src/lib/ytMatchLog.ts` |

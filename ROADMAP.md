@@ -4044,3 +4044,29 @@ instead of playing a sine.
 including a read of a copy of the real `master.db`), and a scan / convert /
 verify round with the built synthport through the app's protocol. Not tried in
 the app's window. `engines.json` is still empty, so there is no in-app download.
+
+### 106. Preview of what carries over between two DJ apps — v0.30.0
+
+**What.** Playlists → **What carries over…** picks two DJ apps and shows what
+the second can hold, how many tracks, cues and playlists would move, what would
+be lost (with examples), and missing audio files. There is no Apply. It runs
+the separate [truelibrary](https://github.com/SergioAlexo/truelibrary) CLI as
+an engine called `truelib` (dev override `MTC_TRUELIB`).
+
+**Why.** It answers "what do I lose if I switch?" before anyone risks a
+library. Applying is left out on purpose: truelibrary's writers have not been
+checked against the real apps and its cue timing is not calibrated. It is an
+engine and not a Cargo dependency because its repo is private, which would
+break builds of this public one.
+
+**Nothing is written.** The host builds the command itself, always with
+`--dry-run`, and refuses a result that does not confirm it.
+`--experimental` is passed because truelib refuses even dry runs to some
+targets without it.
+
+**How verified.** vitest (578 pass), `npm run build`, `cargo test` (313 pass),
+and an ignored test that previews ten app pairs from the real Rekordbox and
+Mixxx libraries and checks that every file directly in both library folders is
+byte-identical afterwards. Opened in the development build and previewed Rekordbox → Mixxx.
+`engines.json` is still empty and truelibrary is private, so the button is
+hidden unless the engine is installed.

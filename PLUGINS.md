@@ -183,3 +183,22 @@ Install the plugin from the
 Plugins page (Load from folder), approve it, then use the Presets toolbar button.
 The `presets.*` actions (except `presets.open`) stay locked until an enabled,
 approved plugin declares `requires.engines` with `synthport`.
+
+## Developing the library preview
+
+"What carries over…" on the Playlists page runs the `truelib` engine from the
+`truelibrary` repo. It is part of the app, not a plugin, and there is no
+in-app download yet, so the button only shows when the engine is found.
+Build it there with
+`cargo build --release --locked -p truelib-cli`, then either copy
+`target\release\truelib.exe` to
+`%APPDATA%\com.sopas.musictagcleaner\engines\truelib\0.1.0\`, or point a
+development build at it:
+
+```powershell
+$env:MTC_TRUELIB = "$HOME\Documents\truelibrary\target\release\truelib.exe"
+npm run tauri dev
+```
+
+The app only ever runs its `formats`, `detect` and `convert --dry-run`
+commands, so it cannot change a DJ library.

@@ -180,6 +180,8 @@ fn main() {
             commands::plugin_store::plugin_store_package,
             commands::engines::engines_status,
             commands::engines::engine_install,
+            commands::library_preview::library_preview_overview,
+            commands::library_preview::library_preview_run,
             commands::presets::presets_scan,
             commands::presets::presets_convert,
             commands::presets::presets_verify,

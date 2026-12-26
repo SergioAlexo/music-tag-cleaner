@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Copy,
   Disc3,
+  Eye,
   FilePlus2,
   Folder,
   FolderOpen,
@@ -30,6 +31,8 @@ import {
 import type { Notify } from "../hooks/useFiles";
 import type { KeyNotation, Settings } from "../types";
 import { DjSyncDialog } from "../components/DjSyncDialog";
+import { LibraryPreviewDialog } from "../components/LibraryPreviewDialog";
+import type { EngineStatus } from "../components/PluginReviewDialog";
 import { Button, Card, Badge, cn, inputClass } from "../components/ui";
 import { VirtualList } from "../components/VirtualList";
 import {
@@ -123,6 +126,14 @@ type Dialog =
 
 export function PlaylistsPage({ notify, keyNotation, settings, savePatch, onLoadSession }: Props) {
   const [syncOpen, setSyncOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  // truelib has no public download, so without it the button would be a dead end.
+  const [canPreview, setCanPreview] = useState(false);
+  useEffect(() => {
+    invoke<EngineStatus[]>("engines_status")
+      .then((all) => setCanPreview(all.some((e) => e.id === "truelib" && (e.devOverride || !!e.installedVersion))))
+      .catch(() => setCanPreview(false));
+  }, []);
   const [usbOpen, setUsbOpen] = useState(false);
   const [source, setSource] = useState<DjSource>(() => (lsGet("playlists.source") as DjSource) || "mtc");
   const [snaps, setSnaps] = useState<Partial<Record<DjSource, DjSnapshot>>>({});
@@ -689,6 +700,11 @@ export function PlaylistsPage({ notify, keyNotation, settings, savePatch, onLoad
         <Button variant="outline" size="sm" onClick={() => setSyncOpen(true)} title="Keep playlists and track data in step between Rekordbox and Mixxx">
           <ArrowLeftRight /> Sync Rekordbox ⇄ Mixxx…
         </Button>
+        {canPreview && (
+          <Button variant="outline" size="sm" onClick={() => setPreviewOpen(true)} title="See what cues, grids and playlists would survive a move between two DJ apps. Changes nothing.">
+            <Eye /> What carries over…
+          </Button>
+        )}
         <Button variant="outline" size="sm" onClick={() => setDialog({ kind: "facets" })} disabled={!mtc && loading === "mtc"} onMouseEnter={() => void (mtc ?? load("mtc"))}>
           <Sparkles /> Smart playlists from genres…
         </Button>
@@ -980,6 +996,7 @@ export function PlaylistsPage({ notify, keyNotation, settings, savePatch, onLoad
       {usbOpen && snap && (
         <UsbExportDialog snap={snap} initialId={selected[source]} notify={notify} onClose={() => setUsbOpen(false)} />
       )}
+      {previewOpen && <LibraryPreviewDialog onClose={() => setPreviewOpen(false)} />}
       {syncOpen && <DjSyncDialog settings={settings} savePatch={savePatch} notify={notify} onClose={() => { setSyncOpen(false); void refreshStatus(); }} />}
       {dialog?.kind === "name" && (
         <NameDialog title={dialog.title} label={dialog.label} initial={dialog.initial} confirmLabel={dialog.confirmLabel} onSubmit={dialog.onSubmit} onCancel={() => setDialog(null)} />

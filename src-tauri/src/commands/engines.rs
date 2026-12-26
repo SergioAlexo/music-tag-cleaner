@@ -22,8 +22,9 @@ use super::plugin_store::url_allowed;
 
 const INDEX_JSON: &str = include_str!("../../engines.json");
 
-/// Env override for development: an executable or a `.cmd`/`.bat` path.
-const OVERRIDE_ENV: &str = "MTC_SYNTHPORT";
+/// Engines the app can drive, each with its env override for development: an
+/// executable or a `.cmd`/`.bat` path.
+const KNOWN: [(&str, &str); 2] = [("synthport", "MTC_SYNTHPORT"), ("truelib", "MTC_TRUELIB")];
 
 const MAX_ENTRIES: usize = 20_000;
 const MAX_TOTAL_BYTES: u64 = 3 * 1024 * 1024 * 1024;
@@ -124,8 +125,9 @@ fn find_installed(root: &Path, id: &str) -> Option<(String, PathBuf)> {
     best.map(|(_, name, exe)| (name, exe))
 }
 
-fn override_path() -> Option<PathBuf> {
-    let v = std::env::var(OVERRIDE_ENV).ok()?;
+fn override_path(id: &str) -> Option<PathBuf> {
+    let (_, var) = KNOWN.iter().find(|(known, _)| *known == id)?;
+    let v = std::env::var(var).ok()?;
     let v = v.trim();
     if v.is_empty() {
         return None;
@@ -133,25 +135,21 @@ fn override_path() -> Option<PathBuf> {
     Some(PathBuf::from(v))
 }
 
-/// Resolves the synthport executable (dev override first, then the newest
-/// installed version).
+/// An engine's executable: dev override first, then the newest installed
+/// version. `None` when it is not installed.
+pub(crate) fn find_engine(app: &AppHandle, id: &str) -> Result<Option<PathBuf>, String> {
+    if let Some(p) = override_path(id) {
+        return Ok(Some(p));
+    }
+    Ok(find_installed(&engines_root(app)?, id).map(|(_, exe)| exe))
+}
+
 pub(crate) fn synthport_exe(app: &AppHandle) -> Result<PathBuf, String> {
-    if let Some(p) = override_path() {
-        return Ok(p);
-    }
-    let root = engines_root(app)?;
-    match find_installed(&root, "synthport") {
-        Some((_, exe)) => Ok(exe),
-        None => Err("The synthport engine is not installed".to_string()),
-    }
+    find_engine(app, "synthport")?.ok_or_else(|| "The synthport engine is not installed".to_string())
 }
 
 fn status_for(root: &Path, id: &str, idx: &[IndexEntry]) -> EngineStatus {
-    let dev = if id == "synthport" {
-        override_path()
-    } else {
-        None
-    };
+    let dev = override_path(id);
     let installed = find_installed(root, id);
     let available = idx
         .iter()
@@ -180,7 +178,7 @@ pub async fn engines_status(app: AppHandle) -> Result<Vec<EngineStatus>, String>
     tauri::async_runtime::spawn_blocking(move || {
         let root = engines_root(&app)?;
         let idx = index();
-        let mut ids: Vec<String> = vec!["synthport".to_string()];
+        let mut ids: Vec<String> = KNOWN.iter().map(|(id, _)| id.to_string()).collect();
         for e in &idx {
             if !ids.contains(&e.id) {
                 ids.push(e.id.clone());
