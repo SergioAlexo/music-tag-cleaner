@@ -4085,3 +4085,25 @@ notes that already exist are never overwritten.
 **How verified.** Unit tests, and a run of the script on v0.30.0's real
 `latest.json`: only the notes changed. The workflow job itself first runs with
 the next tag.
+
+### 108. Sync fills in tracks Mixxx did not know last time (unreleased)
+
+**What.** Rekordbox ⇄ Mixxx sync now adds a playlist's missing tracks once the
+other library knows them. It also no longer treats such a track as removed when
+the same list is edited on the other side.
+
+**Why.** Tracks Mixxx had not scanned were left out of a list, but both bases
+still advanced, so the list looked settled and was never offered again. In
+two-way mode an edit in Mixxx could even tell Rekordbox to drop the track.
+
+**How.** In `djSync.ts`, `planLists` offers a fill when neither side changed but
+the lists differ, and only if it adds something. `mergeMembers` keeps members
+the source never had at the last sync. Existing histories heal on the next sync.
+
+**How verified.** Six new tests, five of which failed before. A replay on copies
+of the real libraries: the old code left 84 lists short, the new one filled all
+84 (1,220 entries, none removed), and a third sync had nothing to do. vitest
+(589 pass), `npm run build`, `cargo test` (313 pass).
+
+**Known limit.** In two-way mode, a list edited in Mixxx while tracks are still
+to be filled can show as a conflict after the Rekordbox import.

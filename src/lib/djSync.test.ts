@@ -248,6 +248,77 @@ describe("lists: changes since the last sync", () => {
   });
 });
 
+describe("lists: tracks one library only learns about after a sync", () => {
+  /** Syncs once while Mixxx lacks some tracks, and returns both sides and the bases. */
+  const syncedWithout = (rb: SideState, mx: SideState, s: SyncSettings) => {
+    const { out } = run(rb, mx, null, null, s);
+    return { mx: applyToMixxx(mx, out), baseRb: out.nextBaseRb, baseMx: out.nextBaseMx };
+  };
+  const learn = (mx: SideState, tracks: string[]): SideState => ({ ...side({}, tracks), lists: mx.lists });
+
+  for (const dir of ["rb2mx", "both"] as const) {
+    it(`fills the list once Mixxx knows the tracks, in order, then settles (${dir})`, () => {
+      const s = settings({}, only("playlists", dir));
+      const rb = side({ Loops: ["a", "b"], Mixed: ["a", "c", "b"] }, ALL);
+      const st = syncedWithout(rb, side({}, ["c"]), s);
+      expect(st.mx.lists[listKey("Loops")].members).toEqual([]);
+      // Still unknown: nothing to offer.
+      expect(planIsEmpty(run(rb, st.mx, st.baseRb, st.baseMx, s).plan)).toBe(true);
+
+      const mx1 = learn(st.mx, ALL);
+      const { plan, out } = run(rb, mx1, st.baseRb, st.baseMx, s);
+      expect(lists(plan).sort()).toEqual(["mixxx:update:Loops", "mixxx:update:Mixed"]);
+      expect(plan.lists.every((l) => l.removed === 0)).toBe(true);
+      const mx2 = applyToMixxx(mx1, out);
+      expect(mx2.lists[listKey("Loops")].members).toEqual(["a", "b"]);
+      expect(mx2.lists[listKey("Mixed")].members).toEqual(["a", "c", "b"]);
+      expect(planIsEmpty(run(rb, mx2, out.nextBaseRb, out.nextBaseMx, s).plan)).toBe(true);
+    });
+  }
+
+  it("fills smart lists and crates too", () => {
+    const s = settings({ mixxxTarget: "crate" }, only("playlists", "rb2mx"));
+    const rb = side({ Smart: ["b", "a"] }, ALL, { smart: ["Smart"] });
+    const st = syncedWithout(rb, side({}, ["b"], { unordered: true }), s);
+    const mx1 = learn(st.mx, ALL);
+    const { plan, out } = run(rb, mx1, st.baseRb, st.baseMx, s);
+    expect(lists(plan)).toEqual(["mixxx:update:Smart"]);
+    const mx2 = applyToMixxx(mx1, out);
+    expect(planIsEmpty(run(rb, mx2, out.nextBaseRb, out.nextBaseMx, s).plan)).toBe(true);
+  });
+
+  it("a track removed in Mixxx on purpose is not put back in one-way mode", () => {
+    const s = settings({}, only("playlists", "rb2mx"));
+    const rb = side({ L: ["a", "b"] }, ALL);
+    const b = toBase(rb);
+    const { plan } = run(rb, side({ L: ["a"] }, ALL), b, toBase(side({ L: ["a", "b"] }, ALL)), s);
+    expect(plan.lists).toHaveLength(0);
+    expect(plan.ignored).toBe(1);
+  });
+
+  it("a Mixxx edit never tells Rekordbox to drop a track Mixxx did not have yet", () => {
+    const s = settings({}, only("playlists"));
+    const rb = side({ L: ["a", "b"] }, ALL);
+    const st = syncedWithout(rb, side({}, ["a", "c"]), s);
+    const mx1 = learn(st.mx, ALL);
+    mx1.lists = { [listKey("L")]: { ...mx1.lists[listKey("L")], members: ["a", "c"] } };
+    const { plan } = run(rb, mx1, st.baseRb, st.baseMx, s);
+    expect(lists(plan)).toEqual(["rekordbox:update:L"]);
+    expect([...plan.lists[0].members].sort()).toEqual(["a", "b", "c"]);
+    expect(plan.lists[0].removed).toBe(0);
+  });
+
+  it("keeps a Mixxx-only track in place while filling, even once Rekordbox knows it", () => {
+    const s = settings({}, only("playlists", "rb2mx"));
+    const known = { rb: ["a", "b"], mx: ["a", "z"] };
+    const bRb = toBase(side({ L: ["a", "b"] }, known.rb));
+    const bMx = toBase(side({ L: ["a", "z"] }, known.mx));
+    const { plan } = run(side({ L: ["a", "b"] }, [...ALL, "z"]), side({ L: ["a", "z"] }, [...ALL, "z"]), bRb, bMx, s);
+    expect(plan.lists[0].members).toEqual(["a", "b", "z"]);
+    expect(plan.lists[0].removed).toBe(0);
+  });
+});
+
 describe("idempotency: syncing twice is a no-op", () => {
   it("lists and metadata, both directions, with renames", () => {
     const s = settings({}, { ...only("playlists"), rating: "both", plays: "both", bpm: "rb2mx", key: "rb2mx" });

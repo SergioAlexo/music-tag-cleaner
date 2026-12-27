@@ -355,15 +355,20 @@ function classify(b: SyncList | undefined, c: SyncList | undefined): Delta {
   return sameMembers(b, c) ? "none" : "change";
 }
 
-/** Source members the target has, plus target members the source never could have. */
+/**
+ * Source members the target has, plus target members the source never could have:
+ * ones its library lacks, and ones it lacked at the last sync (`neverShared`).
+ */
 function mergeMembers(
   src: SyncList,
   dst: SyncList | undefined,
   srcLib: Record<string, unknown>,
   dstLib: Record<string, unknown>,
   unordered: boolean,
+  neverShared: (k: string) => boolean,
 ): { members: string[]; unmatched: number } {
   const seen = new Set<string>();
+  const inSrc = new Set(src.members);
   const out: string[] = [];
   let unmatched = 0;
   for (const k of src.members) {
@@ -376,7 +381,7 @@ function mergeMembers(
     out.push(k);
   }
   for (const k of dst?.members ?? []) {
-    if (!srcLib[k] && !(unordered && seen.has(k))) {
+    if ((!srcLib[k] || (!inSrc.has(k) && neverShared(k))) && !(unordered && seen.has(k))) {
       seen.add(k);
       out.push(k);
     }
@@ -541,7 +546,13 @@ function planLists(plan: SyncPlan, bRb: SyncState, bMx: SyncState) {
       return { id, target, action: "delete", key, name: dst.name, members: [], ref: dst.ref, unmatched: 0, added: 0, removed: dst.members.length, reordered: false };
     }
     const unordered = !!(dst?.unordered ?? (target === "mixxx" && plan._settings.mixxxTarget === "crate"));
-    const { members, unmatched } = mergeMembers(src, dst, srcLib, dstLib, unordered);
+    // In the target's list at the last sync but not in the source's: the source
+    // did not know the track then, so its absence there is not a removal.
+    const [srcBase, dstBase] = target === "mixxx" ? [bR[key], bM[key]] : [bM[key], bR[key]];
+    const srcHad = new Set(srcBase?.members);
+    const dstHad = new Set(dstBase?.members);
+    const neverShared = (k: string) => !!srcBase && dstHad.has(k) && !srcHad.has(k);
+    const { members, unmatched } = mergeMembers(src, dst, srcLib, dstLib, unordered, neverShared);
     if (dst) {
       const probe: SyncList = { ...dst, members, unordered };
       if (sameMembers(dst, probe)) return null; // everything left is unmatched: nothing to write
@@ -597,11 +608,6 @@ function planLists(plan: SyncPlan, bRb: SyncState, bMx: SyncState) {
       out.settleNow = false;
     };
 
-    if ((r === "none" && m === "none") || (!rbList && !mxList) || (rbList && mxList && sameMembers(rbList, mxList))) {
-      out.settleNow = !rn;
-      finish();
-      continue;
-    }
     const toMx = () => mkEffect("mixxx", key, rbList, mxList, rb.meta, mx.meta);
     const toRb = () => {
       // A Rekordbox smart list is owned by its rules; nothing flows into it.
@@ -609,6 +615,18 @@ function planLists(plan: SyncPlan, bRb: SyncState, bMx: SyncState) {
       return mkEffect("rekordbox", key, mxList, rbList, mx.meta, rb.meta);
     };
     const bothDirs = canRb2Mx(dir) && canMx2Rb(dir);
+
+    if ((r === "none" && m === "none") || (!rbList && !mxList) || (rbList && mxList && sameMembers(rbList, mxList))) {
+      // Nobody edited the list, yet it can still differ: tracks the other library
+      // did not know at the last sync were left out. Fill in those it knows by now.
+      if (rbList && mxList && !rn && !sameMembers(rbList, mxList)) {
+        const fill = (e: ListEffect | null) => (e?.added ? e : null);
+        out.effect = (canRb2Mx(dir) ? fill(toMx()) : null) ?? (canMx2Rb(dir) ? fill(toRb()) : null);
+      }
+      out.settleNow = !rn && !out.effect;
+      finish();
+      continue;
+    }
 
     if (r !== "none" && m !== "none") {
       if (rbList?.smart) {
