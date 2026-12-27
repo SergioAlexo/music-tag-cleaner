@@ -4,6 +4,13 @@ What changed for people who use the app. The release workflow copies a version's
 section to its GitHub release page and to the in-app update screen, so write it
 in plain words. Add a `## <version>` section when you raise the version number.
 
+## 0.30.1
+
+### Rekordbox and Mixxx sync
+
+- **Playlists no longer stay short.** If Mixxx didn't know a track when you synced, that track was left out of the playlist and never added later. Once Mixxx has scanned it, the next sync now adds it. Playlists that are already short are filled in too, with nothing to reset.
+- **No wrong removals in two-way sync.** Editing a playlist in Mixxx could suggest removing a track from Rekordbox just because Mixxx hadn't known about it yet.
+
 ## 0.30.0
 
 ### Tags

@@ -4086,7 +4086,7 @@ notes that already exist are never overwritten.
 `latest.json`: only the notes changed. The workflow job itself first runs with
 the next tag.
 
-### 108. Sync fills in tracks Mixxx did not know last time (unreleased)
+### 108. Sync fills in tracks Mixxx did not know last time — v0.30.1
 
 **What.** Rekordbox ⇄ Mixxx sync now adds a playlist's missing tracks once the
 other library knows them. It also no longer treats such a track as removed when
